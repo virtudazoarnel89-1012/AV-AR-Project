@@ -117,7 +117,7 @@ The uploads flow currently stores the **raw file** in Storage and a metadata row
    months stay separated and are never overwritten.
 
 ## 8. Deploy
-
+   
 Easiest path: push this repo to GitHub, then import it into **Vercel** (vercel.com/new).
 Add the same environment variables from `.env.local` in Vercel's project settings. Supabase
 requires no separate deployment — it's already hosted.
