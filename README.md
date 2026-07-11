@@ -1,0 +1,148 @@
+# AV Accounts Receivable Portal — Setup Guide
+
+Real Next.js + TypeScript + Tailwind + Supabase codebase. Follow these steps in order.
+
+## What's fully wired vs. scaffolded
+
+**Fully working:** Auth (login/logout/session), Dashboard (live KPIs + charts), Monthly Uploads
+(real Supabase Storage upload/download/archive/delete), Customers (CRUD), Accounts Receivable
+(reads from a live `invoice_aging` view — aging is always computed as-of-today), Collection
+Monitoring (mark paid), Search, Settings (users list, company info, currency), Audit trail
+(DB triggers log every insert/update/delete on key tables), full RLS policies.
+
+**Scaffolded / needs your finishing touches:**
+- Monthly Collection Trend chart — placeholder series; wire it to a real aggregate query
+  grouping `collections.actual_payment_date` by month (query pattern is commented in
+  `components/DashboardCharts.tsx`).
+- Excel/PDF export — CSV works out of the box; add `xlsx` (already a dependency) for Excel,
+  and a PDF library (e.g. `@react-pdf/renderer`) for PDF, following the CSV pattern in
+  `app/dashboard/reports/page.tsx`.
+- AI summarize (bonus) — one working route (`app/api/ai/summarize`) that sends invoice data
+  to Claude and returns a plain-English risk summary. Wire a button to it from the Uploads or
+  Reports page to complete the "AI assistant" bonus feature.
+- Notifications (upcoming due, overdue, upload reminder, large balance) — table exists
+  (`notifications`), but nothing populates it yet. Add a Supabase Edge Function on a cron
+  schedule (Supabase Dashboard → Edge Functions → Cron) that queries `invoice_aging` daily
+  and inserts rows.
+- Predictive "likely to become overdue" — not implemented; this needs either a simple
+  heuristic (e.g. customer's historical late-payment rate) or a trained model. Flag if you
+  want a heuristic version scaffolded next.
+- File preview (viewing PDF/Excel in-browser without downloading) — currently only
+  download/delete/archive are wired; preview needs a modal + a PDF.js or SheetJS viewer.
+
+## 1. Create the Supabase project
+
+1. Go to https://supabase.com → New Project. Pick a name, database password, and region.
+2. Wait for provisioning (~2 min).
+3. In your new project: **Settings → API** — copy the `Project URL` and `anon public` key.
+
+## 2. Set up the database
+
+1. Open **SQL Editor** in your Supabase project.
+2. Paste and run `supabase/schema.sql` (creates all tables + the `invoice_aging` view + audit triggers).
+3. Paste and run `supabase/policies.sql` (enables RLS with role-based access).
+4. Create the auto-profile trigger so every new auth user gets a `profiles` row:
+
+```sql
+create or replace function public.handle_new_user()
+returns trigger as $$
+begin
+  insert into public.profiles (id, full_name, email, role)
+  values (new.id, coalesce(new.raw_user_meta_data->>'full_name', new.email), new.email, 'collector');
+  return new;
+end;
+$$ language plpgsql security definer;
+
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+```
+
+5. Manually promote your own user to admin after you sign up (Step 5):
+```sql
+update profiles set role = 'admin' where email = 'your-email@company.com';
+```
+
+## 3. Create the Storage bucket
+
+1. **Storage → New Bucket** → name it `ar-uploads` → keep it **private** (not public).
+2. Add a Storage policy so authenticated users can read/write:
+```sql
+create policy "authenticated read" on storage.objects for select
+  using (bucket_id = 'ar-uploads' and auth.role() = 'authenticated');
+create policy "authenticated write" on storage.objects for insert
+  with check (bucket_id = 'ar-uploads' and auth.role() = 'authenticated');
+create policy "authenticated delete" on storage.objects for delete
+  using (bucket_id = 'ar-uploads' and auth.role() = 'authenticated');
+```
+
+## 4. Configure the app
+
+```bash
+cp .env.example .env.local
+```
+Fill in `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` from Step 1.
+Add `ANTHROPIC_API_KEY` only if you want the AI summarize bonus route to work.
+
+## 5. Install and run
+
+```bash
+npm install
+npm run dev
+```
+Visit http://localhost:3000 — you'll land on `/login`.
+
+**First account:** Supabase Auth needs at least one user. Easiest path: in Supabase Dashboard
+→ Authentication → Users → **Add user** (set email + password directly, skip email
+confirmation for local dev). Then log in with those credentials.
+
+## 6. Generate real TypeScript types (recommended)
+
+```bash
+npx supabase login
+npx supabase gen types typescript --project-id YOUR-PROJECT-REF > types/database.types.ts
+```
+This replaces the loose placeholder in `types/database.types.ts` with real, strongly-typed
+table definitions and will surface type errors if your queries drift from the schema.
+
+## 7. Importing your existing aging data
+
+The uploads flow currently stores the **raw file** in Storage and a metadata row in `uploads`
+— it does not yet parse the file into `invoices` rows automatically. To finish that pipeline:
+1. Add a Supabase Edge Function (or a Next.js API route) triggered after upload.
+2. Use the `xlsx` package (already installed) to parse the file — the parsing logic you
+   already validated in the chat prototype (customer-block detection, aging bucket
+   calculation) can be ported almost directly into that function.
+3. Insert parsed rows into `invoices`, tagging each with the `upload_id` so historical
+   months stay separated and are never overwritten.
+
+## 8. Deploy
+
+Easiest path: push this repo to GitHub, then import it into **Vercel** (vercel.com/new).
+Add the same environment variables from `.env.local` in Vercel's project settings. Supabase
+requires no separate deployment — it's already hosted.
+
+## Project structure
+
+```
+app/
+  login/                  - Login page
+  dashboard/
+    layout.tsx            - Sidebar + topbar shell
+    page.tsx              - Dashboard (KPIs + charts)
+    uploads/               - Monthly Uploads module
+    customers/              - Customers module
+    ar/                     - Accounts Receivable module
+    collections/            - Collection Monitoring module
+    reports/                 - Reports + export
+    search/                  - Cross-module search
+    settings/                - Users, company, currency, backup
+  api/
+    ai/summarize/           - Bonus AI summary route (Claude)
+components/               - Shared UI (Sidebar, Topbar, KPICard, DashboardCharts)
+lib/supabase/              - Browser + server Supabase clients
+supabase/
+  schema.sql                - Full Postgres schema
+  policies.sql               - Row Level Security policies
+middleware.ts               - Route protection (redirects unauthenticated users)
+```
