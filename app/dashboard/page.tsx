@@ -9,7 +9,7 @@ export default async function DashboardPage() {
 
   const [{ count: customerCount }, { data: invoices }, { data: uploads }] = await Promise.all([
     supabase.from("customers").select("*", { count: "exact", head: true }),
-    supabase.from("invoice_aging").select("*"),
+    supabase.from("invoice_aging_current").select("*"),
     supabase.from("uploads").select("*").order("upload_date", { ascending: false }),
   ]);
 

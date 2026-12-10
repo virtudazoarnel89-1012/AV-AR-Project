@@ -15,7 +15,7 @@ export default function ARPage() {
 
   const load = useCallback(async () => {
     const { data } = await supabase
-      .from("invoice_aging")
+      .from("invoice_aging_current")
       .select("*, customers(name)")
       .order("days_outstanding", { ascending: false });
     setRows(data ?? []);

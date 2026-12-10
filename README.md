@@ -10,6 +10,12 @@ Real Next.js + TypeScript + Tailwind + Supabase codebase. Follow these steps in 
 Monitoring (mark paid), Search, Settings (users list, company info, currency), Audit trail
 (DB triggers log every insert/update/delete on key tables), full RLS policies.
 
+**Excel import (Stage 2):** on Monthly Uploads, drop a NetSuite A/R Aging export (.xlsx/.xls/.csv).
+The app finds the invoice sheet and columns by itself (`lib/ar-import.ts`), shows a preview, then saves the
+file, adds any new customers, and imports the invoices. Dashboard, AR and Reports read the
+`invoice_aging_current` view — the latest active upload by reporting month — so monthly snapshots never
+double-count. Deleting an upload deletes its invoices.
+
 **Scaffolded / needs your finishing touches:**
 - Monthly Collection Trend chart — placeholder series; wire it to a real aggregate query
   grouping `collections.actual_payment_date` by month (query pattern is commented in
@@ -45,6 +51,7 @@ Monitoring (mark paid), Search, Settings (users list, company info, currency), A
    self-promotion to admin, and creates the auto-profile trigger below — so step 4 is already done).
    **Already have a project with a simple `profiles` table?** Run `supabase/setup_existing_project.sql`
    instead of all three files (run it once only).
+   Then run `supabase/stage2_import.sql` (Excel import support: latest-upload view + cascade delete).
 4. Create the auto-profile trigger so every new auth user gets a `profiles` row:
 
 ```sql

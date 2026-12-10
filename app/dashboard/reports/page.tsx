@@ -9,10 +9,15 @@ export default function ReportsPage() {
   const supabase = createClient();
 
   async function exportCSV(name: string) {
-    const { data } = await supabase.from("invoice_aging").select("invoice_number, customer_id, amount, balance, days_outstanding, aging_bucket");
+    const { data } = await supabase
+      .from("invoice_aging_current")
+      .select("invoice_number, invoice_date, due_date, amount, balance, days_outstanding, aging_bucket, customers(name, customer_code)")
+      .order("days_outstanding", { ascending: false });
     if (!data) return;
-    const header = "Invoice No,Customer ID,Amount,Balance,Days Outstanding,Aging Bucket\n";
-    const body = data.map((r) => `${r.invoice_number},${r.customer_id},${r.amount},${r.balance},${r.days_outstanding},${r.aging_bucket}`).join("\n");
+    // Quote every value so names like "Acme, Inc." don't break the columns.
+    const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const header = ["Customer Code", "Customer", "Invoice No", "Invoice Date", "Due Date", "Amount", "Balance", "Days Past Due", "Aging Bucket"].map(q).join(",") + "\n";
+    const body = data.map((r: any) => [r.customers?.customer_code, r.customers?.name, r.invoice_number, r.invoice_date, r.due_date, r.amount, r.balance, r.days_outstanding, r.aging_bucket].map(q).join(",")).join("\n");
     const blob = new Blob([header + body], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
