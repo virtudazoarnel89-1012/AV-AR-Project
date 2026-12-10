@@ -9,6 +9,7 @@ import { UNITS } from "@/lib/business-unit";
 import { useUnit, useSetUnit } from "@/lib/use-unit";
 import { Layers } from "lucide-react";
 import NotificationBell from "@/components/NotificationBell";
+import { LIVE_SCENES, readLive, saveLive, type LiveSetting } from "@/lib/live-backgrounds";
 
 const TITLES: [string, string, string][] = [
   ["/dashboard/customers/", "Customer Profile", "Customer 360 — balances, aging and collection history"],
@@ -39,7 +40,9 @@ export default function Topbar({ userEmail, userName, role }: { userEmail: strin
   const unit = useUnit();
   const setUnit = useSetUnit();
 
-  useEffect(() => { setTheme(document.documentElement.dataset.theme || "midnight"); }, []);
+  const [live, setLive] = useState<LiveSetting>({ scene: "off", level: "subtle" });
+  useEffect(() => { setTheme(document.documentElement.dataset.theme || "midnight"); setLive(readLive()); }, []);
+  const changeLive = (s: LiveSetting) => { setLive(s); saveLive(s); };
   useEffect(() => {
     const close = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setMenu("none"); };
     document.addEventListener("mousedown", close);
@@ -88,7 +91,7 @@ export default function Topbar({ userEmail, userName, role }: { userEmail: strin
             <Palette size={15} /> <span className="hidden lg:inline text-xs">{THEMES.find((t) => t.key === theme)?.name}</span>
           </button>
           {menu === "theme" && (
-            <div className="absolute right-0 top-11 card w-[300px] p-2.5 z-50">
+            <div className="absolute right-0 top-11 card w-[300px] p-2.5 z-50 max-h-[80vh] overflow-y-auto">
               <div className="text-xs font-semibold px-1 pb-2" style={{ color: "var(--sub)" }}>Choose a theme</div>
               <div className="grid grid-cols-2 gap-2">
                 {THEMES.map((t) => (
@@ -103,6 +106,25 @@ export default function Topbar({ userEmail, userName, role }: { userEmail: strin
                   </button>
                 ))}
               </div>
+              <div className="text-xs font-semibold px-1 pt-3 pb-2" style={{ color: "var(--sub)" }}>Live background</div>
+              <div className="grid grid-cols-3 gap-2">
+                {LIVE_SCENES.map((l) => (
+                  <button key={l.key} onClick={() => changeLive({ ...live, scene: l.key })}
+                    className="rounded-lg border p-1.5 text-left"
+                    style={{ borderColor: live.scene === l.key ? "var(--accent)" : "var(--line)", boxShadow: live.scene === l.key ? "0 0 0 1px var(--accent)" : undefined }}>
+                    <div className="h-8 rounded-md mb-1 relative overflow-hidden" style={{ background: `linear-gradient(160deg, ${l.swatch[0]} 35%, ${l.swatch[1]} 70%, ${l.swatch[2]})` }} />
+                    <div className="text-[11px] font-semibold leading-tight">{l.key === "milky" ? "Milky Way" : l.name}</div>
+                  </button>
+                ))}
+              </div>
+              {live.scene !== "off" && (
+                <div className="flex gap-1.5 mt-2">
+                  {(["subtle", "lively"] as const).map((lv) => (
+                    <button key={lv} onClick={() => changeLive({ ...live, level: lv })} className="flex-1 text-xs font-semibold rounded-lg border py-1.5 capitalize"
+                      style={live.level === lv ? { background: "var(--accent)", color: "var(--accent-ink)", borderColor: "var(--accent)" } : { borderColor: "var(--line)", color: "var(--sub)" }}>{lv}</button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -250,3 +250,6 @@ Database: `supabase/stage7_unit_defaults_terms.sql` (already applied to the live
 Customer 360 has new **Payments** and **Treasury & Docs** tabs and a **Reconcile** button. Every new page follows the Parts / CBU / All switch.
 
 Database: `supabase/stage8_all_phases.sql` (already applied to the live project). Who can change data: admins and AR specialists; collectors and viewers can view.
+
+### Live backgrounds
+Palette button (top bar) → **Live background**: Off, Aurora lake, or Milky Way and fireflies, with **Subtle** or **Lively**. Saved per device. Drawn live with WebGL (no video files), at reduced resolution to save battery; pauses when the tab is hidden, holds a still frame if the device asks for reduced motion, and never prints.

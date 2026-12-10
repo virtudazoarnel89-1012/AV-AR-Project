@@ -251,7 +251,7 @@ html input::placeholder, html textarea::placeholder { color: var(--faint); }
     --sub: #4b5563; --faint: #6b7280; --accent: #111111; --accent2: #111111; --accent-ink: #ffffff; --danger: #b91c1c;
     color-scheme: light;
   }
-  html body::after, html main::before { display: none !important; }
+  html body::after, html main::before, .live-bg { display: none !important; }
   body { background: #ffffff !important; color: #111111 !important; font-size: 10pt; }
   .no-print { display: none !important; }
   .print-only { display: block !important; }

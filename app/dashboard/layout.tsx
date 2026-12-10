@@ -3,6 +3,7 @@ import Topbar from "@/components/Topbar";
 import { createClient } from "@/lib/supabase/server";
 import { getUnit } from "@/lib/unit-server";
 import { UnitProvider } from "@/lib/use-unit";
+import LiveBackground from "@/components/LiveBackground";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient();
@@ -16,7 +17,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <UnitProvider initial={unit}>
-    <div className="min-h-screen flex">
+    <LiveBackground />
+    <div className="min-h-screen flex relative z-[1]">
       <Sidebar />
       <div className="flex-1 min-w-0 md:ml-[230px] print-full">
         <Topbar userEmail={user?.email ?? ""} userName={name} role={profile?.role} />
