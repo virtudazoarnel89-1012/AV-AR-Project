@@ -16,6 +16,11 @@ file, adds any new customers, and imports the invoices. Dashboard, AR and Report
 `invoice_aging_current` view — the latest active upload by reporting month — so monthly snapshots never
 double-count. Deleting an upload deletes its invoices.
 
+**Collections (Stage 3):** Collection Monitoring has New follow-up, Edit, Record payment (amount, date,
+OR/reference, full or partial) and Delete, with filters (due today, overdue follow-ups, promises this week,
+broken promises, paid) and month-to-date KPIs. Each open invoice on Accounts Receivable has a
+"Log follow-up" button. On phones, a menu button opens the navigation drawer.
+
 **Scaffolded / needs your finishing touches:**
 - Monthly Collection Trend chart — placeholder series; wire it to a real aggregate query
   grouping `collections.actual_payment_date` by month (query pattern is commented in
@@ -52,6 +57,7 @@ double-count. Deleting an upload deletes its invoices.
    **Already have a project with a simple `profiles` table?** Run `supabase/setup_existing_project.sql`
    instead of all three files (run it once only).
    Then run `supabase/stage2_import.sql` (Excel import support: latest-upload view + cascade delete).
+   Then run `supabase/stage3_collections.sql` (collection amounts, Partial status, audit on collections).
 4. Create the auto-profile trigger so every new auth user gets a `profiles` row:
 
 ```sql

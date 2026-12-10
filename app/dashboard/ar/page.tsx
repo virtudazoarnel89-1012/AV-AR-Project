@@ -2,7 +2,8 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { Search } from "lucide-react";
+import Link from "next/link";
+import { Search, PhoneCall } from "lucide-react";
 
 const AGE_COLORS: Record<string, string> = {
   Current: "#0FA968", "1-30": "#E8B93A", "31-60": "#E8931A", "61-90": "#E8641A", "91-120": "#D8432E", "120+": "#B01E2E",
@@ -35,11 +36,11 @@ export default function ARPage() {
         <input className="w-full border border-slate-200 rounded-lg pl-8 pr-3 py-2 text-sm" placeholder="Search invoices…" value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
       <div className="bg-white border border-slate-200 rounded-xl overflow-auto">
-        <table className="w-full min-w-[900px] text-sm">
+        <table className="w-full min-w-[1000px] text-sm">
           <thead><tr className="text-xs text-slate-500 border-b border-slate-200">
             <th className="text-left p-3">Invoice #</th><th className="text-left p-3">Due Date</th><th className="text-left p-3">Customer</th>
             <th className="text-left p-3">Amount</th><th className="text-left p-3">Balance</th><th className="text-left p-3">Days O/S</th>
-            <th className="text-left p-3">Aging</th><th className="text-left p-3">Status</th>
+            <th className="text-left p-3">Aging</th><th className="text-left p-3">Status</th><th className="p-3"></th>
           </tr></thead>
           <tbody>
             {filtered.map((r) => (
@@ -56,6 +57,16 @@ export default function ARPage() {
                   </span>
                 </td>
                 <td className="p-3">{r.collection_status}</td>
+                <td className="p-3">
+                  {Number(r.balance) > 0 && (
+                    <Link
+                      href={`/dashboard/collections?new=1&customer=${r.customer_id ?? ""}&invoice=${r.id}`}
+                      className="flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-emerald-700 border border-emerald-200 bg-emerald-50 rounded-md px-2 py-1 w-fit"
+                    >
+                      <PhoneCall size={12} /> Log follow-up
+                    </Link>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>

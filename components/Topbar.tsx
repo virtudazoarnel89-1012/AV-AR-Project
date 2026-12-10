@@ -19,11 +19,10 @@ export default function Topbar({ userEmail }: { userEmail: string }) {
   const initials = userEmail ? userEmail.slice(0, 2).toUpperCase() : "??";
 
   return (
-    <div className="flex items-center gap-3 px-5 py-3.5 bg-white border-b border-slate-200 sticky top-0 z-20">
+    <div className="flex items-center gap-3 pl-16 pr-5 md:px-5 py-3.5 bg-white border-b border-slate-200 sticky top-0 z-20">
       <div className="ml-auto flex items-center gap-2.5">
         <button className="relative w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center">
           <Bell size={15} />
-          <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-red-500" />
         </button>
         <div className="relative">
           <button onClick={() => setOpen(!open)} className="flex items-center gap-1.5">
