@@ -41,7 +41,7 @@ export default function CollectionsPage() {
   const supabase = createClient();
   const unit = useUnit();
   const [rows, setRows] = useState<Collection[]>([]);
-  const [customers, setCustomers] = useState<(Option & { contact?: string; email?: string })[]>([]);
+  const [customers, setCustomers] = useState<(Option & { contact?: string; email?: string; arParts?: string; arVehicle?: string })[]>([]);
   const [collectors, setCollectors] = useState<Option[]>([]);
   const [invoices, setInvoices] = useState<InvoiceOption[]>([]);
   const [me, setMe] = useState("");
@@ -74,12 +74,12 @@ export default function CollectionsPage() {
     (async () => {
       const [{ data: { user } }, cust, profs, inv] = await Promise.all([
         supabase.auth.getUser(),
-        fetchAll((f, t) => supabase.from("customers").select("id, name, customer_code, contact_person, accounting_contact, email").eq("status", "Active").order("name").range(f, t)),
+        fetchAll((f, t) => supabase.from("customers").select("id, name, customer_code, contact_person, accounting_contact, email, assigned_ar, assigned_ar_vehicle").eq("status", "Active").order("name").range(f, t)),
         supabase.from("profiles").select("id, full_name, role").neq("role", "viewer").order("full_name"),
         fetchAll((f, t) => supabase.from("invoice_aging_current").select("id, customer_id, invoice_number, balance, days_outstanding, business_unit").gt("balance", 0).order("days_outstanding", { ascending: false }).range(f, t)),
       ]);
       setMe(user?.id ?? "");
-      setCustomers(cust.map((c: any) => ({ id: c.id, label: `${c.name} (${c.customer_code})`, contact: c.accounting_contact || c.contact_person, email: c.email })));
+      setCustomers(cust.map((c: any) => ({ id: c.id, label: `${c.name} (${c.customer_code})`, contact: c.accounting_contact || c.contact_person, email: c.email, arParts: c.assigned_ar ?? undefined, arVehicle: c.assigned_ar_vehicle ?? undefined })));
       setCollectors((profs.data ?? []).map((p: any) => ({ id: p.id, label: p.full_name })));
       setInvoices(inv);
 
@@ -128,7 +128,8 @@ export default function CollectionsPage() {
 
   function chooseCustomer(id: string) {
     const c = customers.find((x) => x.id === id);
-    setForm((f) => ({ ...f, customer_id: id, invoice_id: "", contact_person: f.contact_person || c?.contact || "", contact_email: f.contact_email || c?.email || "" }));
+    setForm((f) => ({ ...f, customer_id: id, invoice_id: "", contact_person: f.contact_person || c?.contact || "", contact_email: f.contact_email || c?.email || "",
+      collector_id: (f.business_unit === "Vehicle" ? c?.arVehicle : c?.arParts) || f.collector_id }));
   }
 
   async function saveFollowUp() {
@@ -325,7 +326,7 @@ export default function CollectionsPage() {
               </Field>
             </div>
             <Field label="Business unit">
-              <select className="input" value={form.business_unit} onChange={(e) => setForm({ ...form, business_unit: e.target.value, invoice_id: "" })}>
+              <select className="input" value={form.business_unit} onChange={(e) => { const c = customers.find((x) => x.id === form.customer_id); setForm({ ...form, business_unit: e.target.value, invoice_id: "", collector_id: (e.target.value === "Vehicle" ? c?.arVehicle : c?.arParts) || form.collector_id }); }}>
                 <option value="Parts">Parts</option><option value="Vehicle">Vehicles (CBU)</option>
               </select>
             </Field>

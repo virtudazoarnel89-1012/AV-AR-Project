@@ -222,3 +222,13 @@ The switch at the top of every page (**Parts · CBU · All**) filters the whole 
 | Uploads | Each sheet gets a unit, detected from the file name (VEHICLE / CBU → CBU, PARTS → Parts) — check it before importing. |
 
 Database: `supabase/stage6_business_units.sql` (already applied to the live project).
+
+### Per-user default unit and per-unit credit terms (stage 7)
+
+- **Settings → My profile → Default business unit**: the unit the app opens to on a new device. Admins can set it for each user in **Users & roles** (e.g. CBU collectors → Vehicles (CBU)). "Use my default on this device" resets the top switch to it.
+- **Customers → Edit**: separate **Parts** and **Vehicles (CBU)** credit terms, credit limit and assigned AR. Over-limit flags, the Assigned column and the SOA "Terms" line follow the selected unit. Under "All units" the credit limit is Parts + CBU.
+- **Collections**: picking a customer and unit fills in that unit's assigned AR as the collector.
+- **Customer Master Excel** now has Parts / CBU Credit Terms and Credit Limit columns (old files with "Credit Terms" still upload as Parts).
+- Due dates and aging still come from NetSuite; the terms here are for the SOA, credit-limit checks and reference.
+
+Database: `supabase/stage7_unit_defaults_terms.sql` (already applied to the live project).

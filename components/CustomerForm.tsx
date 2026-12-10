@@ -9,12 +9,14 @@ export type CustomerRecord = {
   address?: string | null; tin?: string | null; contact_person?: string | null; accounting_contact?: string | null;
   email?: string | null; cc_emails?: string | null; phone?: string | null; payment_terms?: string | null;
   credit_limit?: number | null; assigned_ar?: string | null; status?: string; notes?: string | null; created_at?: string;
+  vehicle_payment_terms?: string | null; vehicle_credit_limit?: number | null; assigned_ar_vehicle?: string | null;
 };
 
 const EMPTY: CustomerRecord = {
   customer_code: "", name: "", registered_name: "", branch: "", address: "", tin: "", contact_person: "",
   accounting_contact: "", email: "", cc_emails: "", phone: "", payment_terms: "Net 30", credit_limit: 0,
   assigned_ar: "", status: "Active", notes: "",
+  vehicle_payment_terms: "", vehicle_credit_limit: 0, assigned_ar_vehicle: "",
 };
 
 const TERMS = ["COD", "Net 7", "Net 15", "Net 30", "Net 45", "Net 60", "Net 90"];
@@ -30,7 +32,7 @@ export default function CustomerForm({
   onSaved: (id: string) => void;
 }) {
   const supabase = createClient();
-  const [f, setF] = useState<any>({ ...EMPTY, ...(initial ?? {}), credit_limit: initial?.credit_limit ?? 0 });
+  const [f, setF] = useState<any>({ ...EMPTY, ...(initial ?? {}), credit_limit: initial?.credit_limit ?? 0, vehicle_credit_limit: initial?.vehicle_credit_limit ?? 0 });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
@@ -43,7 +45,9 @@ export default function CustomerForm({
     const badCc = cc.find((e: string) => !EMAIL_RE.test(e));
     if (badCc) { setError(`"${badCc}" in additional recipients isn't a valid email.`); return; }
     const limit = Number(String(f.credit_limit ?? 0).replace(/,/g, ""));
-    if (!isFinite(limit) || limit < 0) { setError("Credit limit must be a positive number."); return; }
+    if (!isFinite(limit) || limit < 0) { setError("Parts credit limit must be a positive number."); return; }
+    const vLimit = Number(String(f.vehicle_credit_limit ?? 0).replace(/,/g, ""));
+    if (!isFinite(vLimit) || vLimit < 0) { setError("CBU credit limit must be a positive number."); return; }
 
     const row = {
       customer_code: f.customer_code.trim(), name: f.name.trim(),
@@ -52,6 +56,7 @@ export default function CustomerForm({
       contact_person: f.contact_person?.trim() || null, accounting_contact: f.accounting_contact?.trim() || null,
       email: f.email?.trim() || null, cc_emails: cc.length ? cc.join(", ") : null, phone: f.phone?.trim() || null,
       payment_terms: f.payment_terms || null, credit_limit: limit, assigned_ar: f.assigned_ar || null,
+      vehicle_payment_terms: f.vehicle_payment_terms || null, vehicle_credit_limit: vLimit, assigned_ar_vehicle: f.assigned_ar_vehicle || null,
       status: f.status || "Active", notes: f.notes?.trim() || null,
     };
     setSaving(true);
@@ -88,18 +93,24 @@ export default function CustomerForm({
         <Field label="Accounting contact"><input className="input" value={f.accounting_contact ?? ""} onChange={set("accounting_contact")} /></Field>
         <Field label="Email address (SOA recipient)"><input type="email" className="input" value={f.email ?? ""} onChange={set("email")} /></Field>
         <Field label="Additional email recipients" hint="Separate with commas"><input className="input" value={f.cc_emails ?? ""} onChange={set("cc_emails")} /></Field>
-        <Field label="Credit terms">
-          <select className="input" value={f.payment_terms ?? ""} onChange={set("payment_terms")}>
-            {[...new Set([...TERMS, f.payment_terms].filter(Boolean))].map((t) => <option key={t}>{t}</option>)}
-          </select>
-        </Field>
-        <Field label="Credit limit (₱)"><input inputMode="decimal" className="input" value={f.credit_limit ?? ""} onChange={set("credit_limit")} /></Field>
-        <Field label="Assigned AR personnel">
-          <select className="input" value={f.assigned_ar ?? ""} onChange={set("assigned_ar")}>
-            <option value="">Unassigned</option>
-            {collectors.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-          </select>
-        </Field>
+        {([["Parts", "payment_terms", "credit_limit", "assigned_ar"], ["Vehicles (CBU)", "vehicle_payment_terms", "vehicle_credit_limit", "assigned_ar_vehicle"]] as const).map(([title, terms, limitKey, ar]) => (
+          <div key={title} className="md:col-span-2 rounded-lg border p-2.5 grid grid-cols-1 md:grid-cols-3 gap-2.5" style={{ borderColor: "var(--line)" }}>
+            <div className="md:col-span-3 text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--sub)" }}>{title}</div>
+            <Field label="Credit terms">
+              <select className="input" value={f[terms] ?? ""} onChange={set(terms)}>
+                <option value="">—</option>
+                {[...new Set([...TERMS, f[terms]].filter(Boolean))].map((t) => <option key={t}>{t}</option>)}
+              </select>
+            </Field>
+            <Field label="Credit limit (₱)"><input inputMode="decimal" className="input" value={f[limitKey] ?? ""} onChange={set(limitKey)} /></Field>
+            <Field label="Assigned AR personnel">
+              <select className="input" value={f[ar] ?? ""} onChange={set(ar)}>
+                <option value="">Unassigned</option>
+                {collectors.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+              </select>
+            </Field>
+          </div>
+        ))}
         <Field label="Account status" hint="Inactive customers are hidden from pick lists">
           <select className="input" value={f.status} onChange={set("status")}>
             <option>Active</option><option>Inactive</option>

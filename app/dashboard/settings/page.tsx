@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { DEFAULT_SOA_NOTE } from "@/lib/soa-templates";
 import { Field, Notice } from "@/components/ui";
+import { UNITS, UNIT_COOKIE } from "@/lib/business-unit";
 
 const TABS = [
   { key: "profile", label: "My profile" },
@@ -43,7 +44,7 @@ export default function SettingsPage() {
   async function saveProfile() {
     const name = (me?.full_name ?? "").trim();
     if (!name) { setMessage({ kind: "error", text: "Enter your name." }); return; }
-    const { error } = await supabase.from("profiles").update({ full_name: name }).eq("id", me.id);
+    const { error } = await supabase.from("profiles").update({ full_name: name, default_unit: me.default_unit || null }).eq("id", me.id);
     setMessage(error ? { kind: "error", text: error.message } : { kind: "ok", text: "Profile saved. Your name appears as \"Prepared by\" on SOAs and in emails." });
     load();
   }
@@ -57,6 +58,12 @@ export default function SettingsPage() {
     setMessage(error
       ? { kind: "error", text: error.message.includes("row-level security") ? "Only admins can change company settings." : error.message }
       : { kind: "ok", text: "Company details saved. They appear on every SOA and report." });
+  }
+
+  async function setDefaultUnit(id: string, default_unit: string) {
+    const { error } = await supabase.from("profiles").update({ default_unit: default_unit || null }).eq("id", id);
+    setMessage(error ? { kind: "error", text: error.message.includes("row-level security") ? "Only admins can change other users." : error.message } : { kind: "ok", text: "Default unit saved — used the next time they sign in on a new device." });
+    load();
   }
 
   async function setRole(id: string, role: string) {
@@ -88,7 +95,16 @@ export default function SettingsPage() {
           </Field>
           <Field label="Email"><input className="input" value={me.email} disabled /></Field>
           <Field label="Role"><input className="input capitalize" value={me.role.replace("_", " ")} disabled /></Field>
-          <button onClick={saveProfile} className="btn-accent w-fit">Save profile</button>
+          <Field label="Default business unit" hint="What the app opens to on a new device. The switch at the top still changes it any time.">
+            <select className="input" value={me.default_unit ?? ""} onChange={(e) => setMe({ ...me, default_unit: e.target.value })}>
+              <option value="">Parts (standard)</option>
+              {UNITS.map((u) => <option key={u.key} value={u.key}>{u.label}</option>)}
+            </select>
+          </Field>
+          <div className="flex gap-2 flex-wrap">
+            <button onClick={saveProfile} className="btn-accent w-fit">Save profile</button>
+            <button onClick={() => { document.cookie = `${UNIT_COOKIE}=; path=/; max-age=0`; window.location.reload(); }} className="btn-ghost w-fit">Use my default on this device</button>
+          </div>
         </div>
       )}
 
@@ -123,10 +139,16 @@ export default function SettingsPage() {
                 <div className="text-xs" style={{ color: "var(--faint)" }}>{u.email}</div>
               </div>
               {isAdmin ? (
-                <select className="input w-auto" value={u.role} onChange={(e) => setRole(u.id, e.target.value)}>
-                  {ROLES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
-                </select>
-              ) : <span className="text-xs font-semibold capitalize">{u.role.replace("_", " ")}</span>}
+                <div className="flex gap-1.5">
+                  <select className="input w-auto" value={u.default_unit ?? ""} onChange={(e) => setDefaultUnit(u.id, e.target.value)} title="Default business unit">
+                    <option value="">Parts (standard)</option>
+                    {UNITS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                  </select>
+                  <select className="input w-auto" value={u.role} onChange={(e) => setRole(u.id, e.target.value)}>
+                    {ROLES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
+                  </select>
+                </div>
+              ) : <span className="text-xs font-semibold capitalize">{u.role.replace("_", " ")} · {u.default_unit === "Vehicle" ? "CBU" : u.default_unit === "All" ? "All units" : "Parts"}</span>}
             </div>
           ))}
           <div className="text-xs mt-3 space-y-1" style={{ color: "var(--faint)" }}>

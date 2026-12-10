@@ -74,6 +74,7 @@ export default function Customer360() {
   if (!customer) return <div className="text-sm" style={{ color: "var(--sub)" }}>Loading…</div>;
 
   const assigned = collectors.find((c) => c.id === customer.assigned_ar)?.label;
+  const assignedV = collectors.find((c) => c.id === customer.assigned_ar_vehicle)?.label;
 
   return (
     <div className="flex flex-col gap-4">
@@ -139,7 +140,9 @@ export default function Customer360() {
             <Info icon={<Building2 size={14} />} label="Corporate name (Bill to)" value={customer.registered_name} />
             <Info icon={<MapPin size={14} />} label="Business address" value={customer.address} />
             <Info label="TIN" value={customer.tin} />
-            <Info label="Credit terms / limit" value={`${customer.payment_terms ?? "—"} · ${peso(customer.credit_limit, 0)}`} />
+            <Info label="Parts terms / limit" value={`${customer.payment_terms ?? "—"} · ${peso(customer.credit_limit, 0)}`} />
+            <Info label="CBU terms / limit" value={`${customer.vehicle_payment_terms ?? "—"} · ${peso(customer.vehicle_credit_limit, 0)}`} />
+            <Info label="CBU assigned AR" value={assignedV ?? "Unassigned"} />
             <Info icon={<User size={14} />} label="Contact person" value={customer.contact_person} />
             <Info icon={<User size={14} />} label="Accounting contact" value={customer.accounting_contact} />
             <Info icon={<Mail size={14} />} label="Email (SOA recipient)" value={customer.email} />

@@ -212,7 +212,8 @@ export default function SOAPage() {
                 </div>
                 <div className="text-right">
                   <div>Customer code: <b>{customer.customer_code}</b></div>
-                  {customer.payment_terms && <div>Terms: {customer.payment_terms}</div>}
+                  {unit !== "Vehicle" && customer.payment_terms && <div>Terms{unit === "All" ? " (Parts)" : ""}: {customer.payment_terms}</div>}
+                  {unit !== "Parts" && customer.vehicle_payment_terms && <div>Terms{unit === "All" ? " (CBU)" : ""}: {customer.vehicle_payment_terms}</div>}
                   <div className="mt-2 inline-block border-2 border-black px-3 py-1.5 text-left">
                     <div className="text-[10px] uppercase">Amount due</div>
                     <div className="text-lg font-bold">{money(totals.net)}</div>

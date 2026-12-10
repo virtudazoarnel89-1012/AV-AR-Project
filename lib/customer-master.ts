@@ -15,22 +15,25 @@ export const MASTER_COLUMNS = [
   { key: "email", header: "Email (SOA recipient)", width: 28 },
   { key: "cc_emails", header: "Additional Emails (comma separated)", width: 36 },
   { key: "phone", header: "Contact Number", width: 16 },
-  { key: "payment_terms", header: "Credit Terms", width: 12 },
-  { key: "credit_limit", header: "Credit Limit", width: 14 },
+  { key: "payment_terms", header: "Parts Credit Terms", width: 12 },
+  { key: "credit_limit", header: "Parts Credit Limit", width: 14 },
+  { key: "vehicle_payment_terms", header: "CBU Credit Terms", width: 12 },
+  { key: "vehicle_credit_limit", header: "CBU Credit Limit", width: 14 },
   { key: "branch", header: "Area / Region", width: 16 },
   { key: "notes", header: "Remarks", width: 30 },
 ] as const;
 type Key = (typeof MASTER_COLUMNS)[number]["key"];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const isMoney = (k: string) => k === "credit_limit" || k === "vehicle_credit_limit";
 
 export function downloadMaster(customers: any[]) {
   const rows = [...customers]
     .sort((a, b) => String(a.customer_code).localeCompare(String(b.customer_code)))
-    .map((c) => Object.fromEntries(MASTER_COLUMNS.map((col) => [col.key, col.key === "credit_limit" ? Number(c.credit_limit ?? 0) : c[col.key] ?? ""])));
+    .map((c) => Object.fromEntries(MASTER_COLUMNS.map((col) => [col.key, isMoney(col.key) ? Number(c[col.key] ?? 0) : c[col.key] ?? ""])));
   downloadWorkbook(`Customer Master ${new Date().toLocaleDateString("en-CA")}.xlsx`, [{
     sheetName: "Customer Master",
     titleLines: ["Customer Master — edit and upload back on the Customers page", "Customer Code is the key. Blank cell = no change. Type CLEAR to empty a field. New codes are added as new customers."],
-    columns: MASTER_COLUMNS.map((c) => ({ header: c.header, key: c.key, width: c.width, money: c.key === "credit_limit" })),
+    columns: MASTER_COLUMNS.map((c) => ({ header: c.header, key: c.key, width: c.width, money: isMoney(c.key) })),
     rows,
   }]);
 }
@@ -56,7 +59,8 @@ export function parseMaster(data: ArrayBuffer, existing: any[]): { changes: Mast
     status: ["status active inactive", "status", "account status"],
     address: ["business address", "address"], email: ["email soa recipient", "email", "email address"],
     cc_emails: ["additional emails comma separated", "additional emails", "cc", "cc emails"],
-    phone: ["contact number", "phone"], payment_terms: ["credit terms", "terms"], branch: ["area region", "area", "region"], notes: ["remarks", "notes"],
+    phone: ["contact number", "phone"], payment_terms: ["parts credit terms", "credit terms", "terms"], credit_limit: ["parts credit limit", "credit limit"],
+    vehicle_payment_terms: ["cbu credit terms", "vehicle credit terms"], vehicle_credit_limit: ["cbu credit limit", "vehicle credit limit"], branch: ["area region", "area", "region"], notes: ["remarks", "notes"],
   };
   const colOf = Object.fromEntries(MASTER_COLUMNS.map((c) => {
     const names = [norm(c.header), ...(ALIASES[c.key] ?? [])];
@@ -89,7 +93,7 @@ export function parseMaster(data: ArrayBuffer, existing: any[]): { changes: Mast
       if (v.toUpperCase() === "CLEAR") v = null;
       else if (col.key === "status") {
         v = /^inact/i.test(v) ? "Inactive" : /^act/i.test(v) ? "Active" : (errors.push(`status "${raw}" must be Active or Inactive`), undefined);
-      } else if (col.key === "credit_limit") {
+      } else if (isMoney(col.key)) {
         const n = Number(String(raw).replace(/[₱,\s]/g, ""));
         v = isFinite(n) && n >= 0 ? n : (errors.push(`credit limit "${raw}" isn't a number`), undefined);
       } else if (col.key === "email") {
@@ -100,7 +104,7 @@ export function parseMaster(data: ArrayBuffer, existing: any[]): { changes: Mast
         if (bad) { errors.push(`additional email "${bad}" looks wrong`); v = undefined; } else v = list.join(", ");
       }
       if (v === undefined) continue;
-      const before = cur ? (col.key === "credit_limit" ? Number(cur[col.key] ?? 0) : cur[col.key] ?? null) : null;
+      const before = cur ? (isMoney(col.key) ? Number(cur[col.key] ?? 0) : cur[col.key] ?? null) : null;
       if (cur && (before === v || (before ?? "") === (v ?? ""))) continue;
       set[col.key] = v;
     }
