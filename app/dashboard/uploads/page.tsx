@@ -6,14 +6,16 @@ import { parseWorkbookAll, periodOf, brandForCode, makeCustomerCode, type ParseR
 import { fetchAll, peso, pesoShort, fmtDate } from "@/lib/fetch-all";
 import { Notice } from "@/components/ui";
 import { Upload, Download, Archive, Trash2, FileSpreadsheet, AlertTriangle, Building2 } from "lucide-react";
+import { useUnit } from "@/lib/use-unit";
+import { detectUnit, unitLabel } from "@/lib/business-unit";
 
 type UploadRow = {
   id: string; reporting_month: string; reporting_year: number; upload_date: string; as_of_date: string | null;
-  file_name: string; storage_path: string; description: string; status: string;
+  file_name: string; storage_path: string; description: string; status: string; business_unit: string;
 };
 type Candidate = {
   key: string; result: ParseResult; month: string; year: number; asOf: string;
-  selected: boolean; note: string | null; tone: "ok" | "warn";
+  selected: boolean; note: string | null; tone: "ok" | "warn"; unit: "Parts" | "Vehicle"; detected: boolean;
 };
 
 const BUCKET = "ar-uploads";
@@ -32,7 +34,9 @@ const lastDay = (y: number, m: string) => new Date(y, MONTHS.indexOf(m) + 1, 0).
 
 export default function UploadsPage() {
   const supabase = createClient();
+  const unit = useUnit();
   const now = new Date();
+  const [pdfUnit, setPdfUnit] = useState<"Parts" | "Vehicle">("Parts");
   const [rows, setRows] = useState<UploadRow[]>([]);
   const [totals, setTotals] = useState<Record<string, any>>({});
   const [desc, setDesc] = useState("");
@@ -66,11 +70,14 @@ export default function UploadsPage() {
     try {
       setBusy("Reading workbook…");
       const results = parseWorkbookAll(await f.arrayBuffer());
-      const existing = new Set(rows.filter((r) => r.status === "Active").map((r) => r.as_of_date ?? lastDay(r.reporting_year, r.reporting_month)));
+      const fallbackUnit: "Parts" | "Vehicle" = unit === "Vehicle" ? "Vehicle" : "Parts";
+      const existing = new Set(rows.filter((r) => r.status === "Active").map((r) => `${r.business_unit}|${r.as_of_date ?? lastDay(r.reporting_year, r.reporting_month)}`));
       const seenAsOf = new Map<string, string>();
       const list: Candidate[] = results.map((r, i) => {
         const p = periodOf(r) ?? { month, year };
         const asOf = r.asOf ?? lastDay(p.year, p.month);
+        const found = detectUnit(f.name, r.sheetName);
+        const u = found ?? fallbackUnit;
         let note: string | null = null, tone: "ok" | "warn" = "ok", selected = true;
         const sheetMonth = r.sheetName.toLowerCase().match(/(january|february|march|april|may|june|july|august|september|october|november|december)/)?.[1];
         if (seenAsOf.has(asOf)) {
@@ -78,11 +85,11 @@ export default function UploadsPage() {
         } else if (sheetMonth && r.asOf && sheetMonth !== p.month.toLowerCase()) {
           note = `Sheet is named ${r.sheetName} but the report says As of ${fmtDate(r.asOf)}.`; tone = "warn";
         }
-        if (existing.has(asOf)) {
-          note = (note ? note + " " : "") + `${p.month} ${p.year} is already uploaded — tick to import again.`; tone = "warn"; selected = false;
+        if (existing.has(`${u}|${asOf}`)) {
+          note = (note ? note + " " : "") + `${unitLabel(u)} ${p.month} ${p.year} is already uploaded — tick to import again.`; tone = "warn"; selected = false;
         }
         if (!seenAsOf.has(asOf)) seenAsOf.set(asOf, r.sheetName);
-        return { key: `${i}`, result: r, month: p.month, year: p.year, asOf, selected, note, tone };
+        return { key: `${i}`, result: r, month: p.month, year: p.year, asOf, selected, note, tone, unit: u, detected: !!found };
       });
       setCandidates(list);
     } catch (e: any) {
@@ -111,7 +118,7 @@ export default function UploadsPage() {
         // PDF or "store only"
         const { error } = await supabase.from("uploads").insert({
           reporting_month: month, reporting_year: year, as_of_date: lastDay(year, month), uploaded_by: user?.id,
-          file_name: file.name, storage_path: path, description: desc || null, status: "Active",
+          file_name: file.name, storage_path: path, description: desc || null, status: "Active", business_unit: pdfUnit,
         });
         if (error) throw new Error(error.message);
         setMessage({ kind: "ok", text: `Saved ${file.name}.` });
@@ -161,12 +168,12 @@ export default function UploadsPage() {
         byName.get(inv.customer_name.toLowerCase());
 
       for (const [n, c] of chosen.entries()) {
-        setBusy(`Importing ${c.month} ${c.year} (${n + 1} of ${chosen.length})…`);
+        setBusy(`Importing ${unitLabel(c.unit)} ${c.month} ${c.year} (${n + 1} of ${chosen.length})…`);
         const { data: up, error: upError } = await supabase.from("uploads").insert({
           reporting_month: c.month, reporting_year: c.year, as_of_date: c.asOf, uploaded_by: user?.id,
           file_name: chosen.length > 1 ? `${file.name} — ${c.result.sheetName}` : file.name,
           storage_path: path, description: desc || `NetSuite A/R Aging Detail as of ${fmtDate(c.asOf)}`, status: "Active",
-          source_total: c.result.sourceTotal,
+          source_total: c.result.sourceTotal, business_unit: c.unit,
         }).select("id").single();
         if (upError) {
           if (upError.code === "23505") throw new Error(`${c.month} ${c.year} from this file is already uploaded. Delete it first, or untick it.`);
@@ -188,7 +195,7 @@ export default function UploadsPage() {
           await supabase.from("uploads").delete().eq("id", up.id); // this month's rows go with it
           throw e;
         }
-        done.push(`${c.month.slice(0, 3)} ${c.year}`);
+        done.push(`${c.unit === "Vehicle" ? "CBU" : "Parts"} ${c.month.slice(0, 3)} ${c.year}`);
       }
 
       const filled = await fillCompanyDetails(mergedCompany(chosen));
@@ -248,6 +255,7 @@ export default function UploadsPage() {
   }
 
   const chosen = candidates.filter((c) => c.selected);
+  const shown = rows.filter((r) => unit === "All" || r.business_unit === unit);
   const years = [now.getFullYear() + 1, now.getFullYear(), now.getFullYear() - 1, now.getFullYear() - 2];
 
   return (
@@ -289,7 +297,7 @@ export default function UploadsPage() {
               <div className="overflow-auto border rounded-lg mb-3" style={{ borderColor: "var(--line)" }}>
                 <table className="w-full min-w-[720px] text-sm">
                   <thead><tr className="text-xs border-b" style={{ color: "var(--sub)", borderColor: "var(--line)" }}>
-                    <th className="p-2 w-8"></th><th className="text-left p-2">Sheet</th><th className="text-left p-2">Period / As of</th>
+                    <th className="p-2 w-8"></th><th className="text-left p-2">Sheet</th><th className="text-left p-2">Business unit</th><th className="text-left p-2">Period / As of</th>
                     <th className="text-right p-2">Rows</th><th className="text-right p-2">Customers</th>
                     <th className="text-right p-2">Receivable</th><th className="text-right p-2">Net balance</th>
                   </tr></thead>
@@ -300,6 +308,12 @@ export default function UploadsPage() {
                         <td className="p-2 font-semibold">{c.result.sheetName}
                           {c.note && <div className={`text-[11px] font-normal flex gap-1 mt-0.5 ${c.tone === "warn" ? "text-amber-700" : ""}`}><AlertTriangle size={11} className="mt-0.5 shrink-0" />{c.note}</div>}
                           {c.result.skipped.length > 0 && <div className="text-[11px] font-normal" style={{ color: "var(--faint)" }}>{c.result.skipped.length} row(s) skipped: {c.result.skipped.slice(0, 2).map((s) => `row ${s.row} (${s.reason})`).join(", ")}</div>}
+                        </td>
+                        <td className="p-2">
+                          <select className="input !py-1 w-auto" value={c.unit} onChange={(e) => setCandidates(candidates.map((x) => x.key === c.key ? { ...x, unit: e.target.value as "Parts" | "Vehicle" } : x))}>
+                            <option value="Parts">Parts</option><option value="Vehicle">Vehicles (CBU)</option>
+                          </select>
+                          <div className="text-[11px]" style={{ color: c.detected ? "var(--faint)" : "#b45309" }}>{c.detected ? "detected from file name" : "not in file name — please check"}</div>
                         </td>
                         <td className="p-2">{c.month} {c.year}<div className="text-[11px]" style={{ color: "var(--faint)" }}>As of {fmtDate(c.asOf)}</div></td>
                         <td className="p-2 text-right">{c.result.invoices.length.toLocaleString()}</td>
@@ -336,6 +350,7 @@ export default function UploadsPage() {
               <div className="text-sm w-full" style={{ color: "var(--sub)" }}>PDF files are stored for reference only. Choose the period it belongs to:</div>
               <select className="input w-auto" value={month} onChange={(e) => setMonth(e.target.value)}>{MONTHS.map((m) => <option key={m}>{m}</option>)}</select>
               <select className="input w-auto" value={year} onChange={(e) => setYear(+e.target.value)}>{years.map((y) => <option key={y}>{y}</option>)}</select>
+              <select className="input w-auto" value={pdfUnit} onChange={(e) => setPdfUnit(e.target.value as "Parts" | "Vehicle")}><option value="Parts">Parts</option><option value="Vehicle">Vehicles (CBU)</option></select>
             </div>
           )}
 
@@ -350,22 +365,23 @@ export default function UploadsPage() {
       )}
 
       <div className="text-xs" style={{ color: "var(--sub)" }}>
-        Dashboard, Accounts Receivable and SOAs use the <b>latest active</b> upload by As-of date. Reports can show any month. Archive an upload to hide it.
+        Showing <b>{unitLabel(unit)}</b> uploads. Each unit uses its own <b>latest active</b> upload by As-of date. Reports can show any month. Archive an upload to hide it.
       </div>
       <div className="card overflow-auto">
         <table className="w-full min-w-[820px] text-sm">
           <thead>
             <tr className="text-xs border-b" style={{ color: "var(--sub)", borderColor: "var(--line)" }}>
-              <th className="text-left p-3">Period</th><th className="text-left p-3">As of</th><th className="text-left p-3">File</th>
+              <th className="text-left p-3">Period</th><th className="text-left p-3">Unit</th><th className="text-left p-3">As of</th><th className="text-left p-3">File</th>
               <th className="text-right p-3">Rows</th><th className="text-right p-3">Net balance</th>
               <th className="text-left p-3">Status</th><th className="text-left p-3">Actions</th>
             </tr>
           </thead>
           <tbody>
-            {rows.length === 0 && <tr><td colSpan={7} className="p-5 text-center text-sm" style={{ color: "var(--faint)" }}>No uploads yet.</td></tr>}
-            {rows.map((r) => (
+            {shown.length === 0 && <tr><td colSpan={8} className="p-5 text-center text-sm" style={{ color: "var(--faint)" }}>No uploads yet.</td></tr>}
+            {shown.map((r) => (
               <tr key={r.id} className="border-b last:border-0" style={{ borderColor: "var(--line)" }}>
                 <td className="p-3 font-semibold">{r.reporting_month} {r.reporting_year}</td>
+                <td className="p-3"><span className="text-xs font-semibold px-2 py-0.5 rounded-full" style={{ background: "var(--muted)" }}>{r.business_unit === "Vehicle" ? "CBU" : "Parts"}</span></td>
                 <td className="p-3">{fmtDate(r.as_of_date)}</td>
                 <td className="p-3 max-w-[280px] truncate" title={r.file_name}>{r.file_name}<div className="text-[11px]" style={{ color: "var(--faint)" }}>Uploaded {fmtDate(r.upload_date)}</div></td>
                 <td className="p-3 text-right">{(totals[r.id]?.invoices ?? 0).toLocaleString()}</td>

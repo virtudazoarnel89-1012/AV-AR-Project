@@ -7,6 +7,8 @@ import { createClient } from "@/lib/supabase/client";
 import { fetchAll, peso, pesoShort, fmtDate } from "@/lib/fetch-all";
 import { STATUS_STYLE, displayStatus } from "@/lib/collections";
 import CustomerForm from "@/components/CustomerForm";
+import { useUnit } from "@/lib/use-unit";
+import { unitLabel } from "@/lib/business-unit";
 import { Badge, Stat, Notice } from "@/components/ui";
 import { ArrowLeft, Pencil, PhoneCall, Download, Mail, Phone, MapPin, User, Building2, ScrollText } from "lucide-react";
 
@@ -21,6 +23,8 @@ const BUCKETS = [
 export default function Customer360() {
   const { id } = useParams<{ id: string }>();
   const supabase = createClient();
+  const unit = useUnit();
+  const [unitTotals, setUnitTotals] = useState<any[]>([]);
   const [tab, setTab] = useState<Tab>("Overview");
   const [customer, setCustomer] = useState<any>(null);
   const [summary, setSummary] = useState<any>(null);
@@ -34,18 +38,19 @@ export default function Customer360() {
   const load = useCallback(async () => {
     const [c, s, inv, col, profs] = await Promise.all([
       supabase.from("customers").select("*").eq("id", id).maybeSingle(),
-      supabase.from("ar_customer_summary").select("*").eq("customer_id", id).maybeSingle(),
-      fetchAll((f, t) => supabase.from("invoice_aging_current").select("*").eq("customer_id", id).neq("balance", 0).order("days_outstanding", { ascending: false }).range(f, t)),
-      supabase.from("collections").select("*, invoices(invoice_number), profiles!collections_collector_id_fkey(full_name)").eq("customer_id", id).order("created_at", { ascending: false }),
+      (unit === "All" ? supabase.from("ar_customer_summary").select("*") : supabase.from("ar_customer_unit_summary").select("*").eq("business_unit", unit)).eq("customer_id", id).maybeSingle(),
+      fetchAll((f, t) => { const q = supabase.from("invoice_aging_current").select("*").eq("customer_id", id).neq("balance", 0); return (unit === "All" ? q : q.eq("business_unit", unit)).order("days_outstanding", { ascending: false }).range(f, t); }),
+      (() => { const q = supabase.from("collections").select("*, invoices(invoice_number), profiles!collections_collector_id_fkey(full_name)").eq("customer_id", id); return (unit === "All" ? q : q.eq("business_unit", unit)).order("created_at", { ascending: false }); })(),
       supabase.from("profiles").select("id, full_name, role").neq("role", "viewer").order("full_name"),
     ]);
     if (!c.data) { setNotFound(true); return; }
+    supabase.from("ar_customer_unit_summary").select("business_unit, net_balance, overdue, open_items").eq("customer_id", id).then(({ data }) => setUnitTotals(data ?? []));
     setCustomer(c.data);
     setSummary(s.data);
     setItems(inv);
     setHistory(col.data ?? []);
     setCollectors((profs.data ?? []).map((p: any) => ({ id: p.id, label: p.full_name })));
-  }, [supabase, id]);
+  }, [supabase, id, unit]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -94,6 +99,15 @@ export default function Customer360() {
           <Link href={`/dashboard/soa?customer=${customer.id}`} className="btn-ghost"><ScrollText size={14} /> SOA</Link>
           <button onClick={() => setEditing(true)} className="btn-ghost"><Pencil size={14} /> Edit</button>
         </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2 text-xs">
+        {unitTotals.map((u) => (
+          <span key={u.business_unit} className="rounded-full px-3 py-1" style={{ background: u.business_unit === unit ? "var(--accent-soft)" : "var(--muted)" }}>
+            <b>{unitLabel(u.business_unit)}</b>: {peso(u.net_balance)}{Number(u.overdue) > 0 ? ` · overdue ${peso(u.overdue)}` : ""}
+          </span>
+        ))}
+        <span className="rounded-full px-3 py-1" style={{ color: "var(--sub)" }}>Showing: <b>{unitLabel(unit)}</b> (switch at the top)</span>
       </div>
 
       <Notice message={message} onClose={() => setMessage(null)} />

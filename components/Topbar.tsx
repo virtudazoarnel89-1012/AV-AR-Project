@@ -5,6 +5,9 @@ import { useRouter, usePathname } from "next/navigation";
 import { ChevronDown, LogOut, UserCheck, Palette, Check } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { THEMES, applyTheme } from "@/lib/themes";
+import { UNITS } from "@/lib/business-unit";
+import { useUnit, useSetUnit } from "@/lib/use-unit";
+import { Layers } from "lucide-react";
 
 const TITLES: [string, string, string][] = [
   ["/dashboard/customers/", "Customer Profile", "Customer 360 — balances, aging and collection history"],
@@ -26,6 +29,8 @@ export default function Topbar({ userEmail, userName, role }: { userEmail: strin
   const pathname = usePathname();
   const supabase = createClient();
   const ref = useRef<HTMLDivElement>(null);
+  const unit = useUnit();
+  const setUnit = useSetUnit();
 
   useEffect(() => { setTheme(document.documentElement.dataset.theme || "midnight"); }, []);
   useEffect(() => {
@@ -53,13 +58,26 @@ export default function Topbar({ userEmail, userName, role }: { userEmail: strin
     <div className="no-print flex items-center gap-3 pl-16 pr-4 md:px-6 py-3.5 sticky top-0 z-30 border-b backdrop-blur"
       style={{ background: "color-mix(in srgb, var(--bg) 82%, transparent)", borderColor: "var(--line)" }}>
       <div className="min-w-0">
-        <h1 className="font-display text-xl md:text-2xl font-bold leading-tight truncate">{title}</h1>
+        <h1 className="font-display text-lg md:text-2xl font-bold leading-tight truncate">{title}</h1>
         <p className="text-xs truncate" style={{ color: "var(--sub)" }}>{subtitle}</p>
       </div>
       <div className="ml-auto flex items-center gap-2" ref={ref}>
+        {/* Business unit: every page follows this choice */}
+        <div className="flex items-center rounded-xl p-1 gap-0.5" title="Business unit" style={{ background: "var(--muted)", boxShadow: "inset 0 2px 4px rgba(0,0,0,.15)" }}>
+          <Layers size={14} className="mx-1 hidden sm:block" style={{ color: "var(--sub)" }} />
+          {UNITS.map((u) => (
+            <button key={u.key} onClick={() => unit !== u.key && setUnit(u.key)}
+              className="px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-all"
+              style={unit === u.key
+                ? { background: "linear-gradient(180deg, var(--accent), var(--accent2))", color: "var(--accent-ink)", boxShadow: "inset 0 1px 0 rgba(255,255,255,.35), 0 3px 8px -3px var(--shadow)" }
+                : { color: "var(--sub)" }}>
+              <span className="hidden sm:inline">{u.label}</span><span className="sm:hidden">{u.short}</span>
+            </button>
+          ))}
+        </div>
         <div className="relative">
           <button onClick={() => setMenu(menu === "theme" ? "none" : "theme")} title="Theme" className="btn-ghost !px-2.5 !py-1.5">
-            <Palette size={15} /> <span className="hidden sm:inline text-xs">{THEMES.find((t) => t.key === theme)?.name}</span>
+            <Palette size={15} /> <span className="hidden lg:inline text-xs">{THEMES.find((t) => t.key === theme)?.name}</span>
           </button>
           {menu === "theme" && (
             <div className="absolute right-0 top-11 card w-[300px] p-2.5 z-50">

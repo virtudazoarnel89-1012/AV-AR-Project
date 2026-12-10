@@ -10,7 +10,7 @@ import { peso, pesoShort } from "@/lib/fetch-all";
 import type { DashboardModel } from "@/lib/ar-dashboard";
 import { CalendarDays, CheckCircle2, AlertTriangle, Loader2 } from "lucide-react";
 
-type Option = { id: string; asOf: string; label: string };
+type Option = { id: string; asOf: string; label: string; note?: string };
 const fmtAsOf = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 const M = (n: number) => `₱${(n / 1e6).toFixed(2)}M`;
 
@@ -32,7 +32,7 @@ function defs(colors: Record<string, string>) {
   );
 }
 
-export default function ArDashboard({ model: m, options, selectedId }: { model: DashboardModel; options: Option[]; selectedId: string }) {
+export default function ArDashboard({ model: m, options, selectedId, unitTitle }: { model: DashboardModel; options: Option[]; selectedId: string; unitTitle: string }) {
   const c = useThemeColors();
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -54,7 +54,7 @@ export default function ArDashboard({ model: m, options, selectedId }: { model: 
       {/* Header with report date picker */}
       <div className="card p-4 flex flex-wrap items-center gap-3">
         <div className="min-w-0 basis-full sm:basis-auto sm:flex-1">
-          <div className="font-display text-lg sm:text-xl md:text-2xl font-bold tracking-wide">ACCOUNTS RECEIVABLE DASHBOARD</div>
+          <div className="font-display text-lg sm:text-xl md:text-2xl font-bold tracking-wide">ACCOUNTS RECEIVABLE DASHBOARD <span style={{ color: "var(--accent)" }}>· {unitTitle}</span></div>
           <div className="text-xs" style={{ color: "var(--sub)" }}>Aging, overdue exposure, credits and top customers (open items snapshot)</div>
         </div>
         <label className="flex items-center gap-2 rounded-xl px-3 py-2 w-full sm:w-auto" style={{ background: "var(--muted)", boxShadow: "inset 0 2px 4px rgba(0,0,0,.15)" }}>
@@ -65,7 +65,7 @@ export default function ArDashboard({ model: m, options, selectedId }: { model: 
             value={selectedId}
             onChange={(e) => start(() => router.push(`/dashboard?asof=${e.target.value}`))}
           >
-            {options.map((o) => <option key={o.id} value={o.id} style={{ background: c.card }}>{fmtAsOf(o.asOf)}</option>)}
+            {options.map((o) => <option key={o.id} value={o.id} style={{ background: c.card }}>{fmtAsOf(o.asOf)}{o.note ? ` (${o.note})` : ""}</option>)}
           </select>
         </label>
       </div>

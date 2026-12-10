@@ -10,10 +10,12 @@ import {
 } from "@/lib/collections";
 import { Modal, Field, Notice, Badge, Stat } from "@/components/ui";
 import { Plus, Search, Pencil, Wallet, Trash2, MessageSquareReply } from "lucide-react";
+import { useUnit } from "@/lib/use-unit";
+import { unitLabel } from "@/lib/business-unit";
 
 type Collection = any;
 type Option = { id: string; label: string };
-type InvoiceOption = { id: string; customer_id: string; invoice_number: string; balance: number; days_outstanding: number };
+type InvoiceOption = { id: string; customer_id: string; invoice_number: string; balance: number; days_outstanding: number; business_unit: string };
 
 type Filter = "open" | "today" | "overdue" | "promises" | "broken" | "awaiting" | "escalation" | "paid" | "all";
 const in7 = () => { const d = new Date(); d.setDate(d.getDate() + 7); return d.toLocaleDateString("en-CA"); };
@@ -32,11 +34,12 @@ const FILTERS: { key: Filter; label: string; test: (c: Collection) => boolean }[
 const EMPTY_FORM = {
   customer_id: "", invoice_id: "", collector_id: "", contact_mode: "Call", contact_person: "", contact_email: "",
   follow_up_date: todayISO(), status: "For Follow-up", promise_to_pay: "", promised_amount: "",
-  remarks: "", customer_response: "", next_follow_up_date: "",
+  remarks: "", customer_response: "", next_follow_up_date: "", business_unit: "Parts",
 };
 
 export default function CollectionsPage() {
   const supabase = createClient();
+  const unit = useUnit();
   const [rows, setRows] = useState<Collection[]>([]);
   const [customers, setCustomers] = useState<(Option & { contact?: string; email?: string })[]>([]);
   const [collectors, setCollectors] = useState<Option[]>([]);
@@ -56,13 +59,16 @@ export default function CollectionsPage() {
 
   const load = useCallback(async () => {
     try {
-      const data = await fetchAll((f, t) => supabase.from("collections")
-        .select("*, customers(name, customer_code), invoices(invoice_number, balance), profiles!collections_collector_id_fkey(full_name)")
-        .order("created_at", { ascending: false }).range(f, t));
+      const data = await fetchAll((f, t) => {
+        const q = supabase.from("collections")
+          .select("*, customers(name, customer_code), invoices(invoice_number, balance), profiles!collections_collector_id_fkey(full_name)");
+        return (unit === "All" ? q : q.eq("business_unit", unit)).order("created_at", { ascending: false }).range(f, t);
+      });
       setRows(data);
     } catch (e: any) { setMessage({ kind: "error", text: e.message }); }
     setLoading(false);
-  }, [supabase]);
+  }, [supabase, unit]);
+  useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
     (async () => {
@@ -70,7 +76,7 @@ export default function CollectionsPage() {
         supabase.auth.getUser(),
         fetchAll((f, t) => supabase.from("customers").select("id, name, customer_code, contact_person, accounting_contact, email").eq("status", "Active").order("name").range(f, t)),
         supabase.from("profiles").select("id, full_name, role").neq("role", "viewer").order("full_name"),
-        fetchAll((f, t) => supabase.from("invoice_aging_current").select("id, customer_id, invoice_number, balance, days_outstanding").gt("balance", 0).order("days_outstanding", { ascending: false }).range(f, t)),
+        fetchAll((f, t) => supabase.from("invoice_aging_current").select("id, customer_id, invoice_number, balance, days_outstanding, business_unit").gt("balance", 0).order("days_outstanding", { ascending: false }).range(f, t)),
       ]);
       setMe(user?.id ?? "");
       setCustomers(cust.map((c: any) => ({ id: c.id, label: `${c.name} (${c.customer_code})`, contact: c.accounting_contact || c.contact_person, email: c.email })));
@@ -85,13 +91,12 @@ export default function CollectionsPage() {
         window.history.replaceState(null, "", "/dashboard/collections");
       }
     })();
-    load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function openNew(prefill: Partial<typeof EMPTY_FORM> = {}, userId = me) {
     setEditingId(null);
-    setForm({ ...EMPTY_FORM, collector_id: userId, follow_up_date: todayISO(), ...prefill });
+    setForm({ ...EMPTY_FORM, collector_id: userId, follow_up_date: todayISO(), business_unit: unit === "All" ? "Parts" : unit, ...prefill });
     setFormOpen(true);
     setMessage(null);
   }
@@ -99,7 +104,7 @@ export default function CollectionsPage() {
   // Every follow-up is its own history record: "Next follow-up" starts a new one from the previous.
   function openNext(c: Collection) {
     openNew({
-      customer_id: c.customer_id ?? "", invoice_id: c.invoice_id ?? "", contact_mode: c.contact_mode ?? "Call",
+      customer_id: c.customer_id ?? "", invoice_id: c.invoice_id ?? "", business_unit: c.business_unit ?? "Parts", contact_mode: c.contact_mode ?? "Call",
       contact_person: c.contact_person ?? "", contact_email: c.contact_email ?? "",
       follow_up_date: c.next_follow_up_date && c.next_follow_up_date >= todayISO() ? c.next_follow_up_date : todayISO(),
       status: isBroken(c) ? "For Follow-up" : c.status === "Fully Paid" ? "For Follow-up" : c.status,
@@ -115,6 +120,7 @@ export default function CollectionsPage() {
       follow_up_date: c.follow_up_date ?? "", status: c.status, promise_to_pay: c.promise_to_pay ?? "",
       promised_amount: c.promised_amount?.toString() ?? "", remarks: c.remarks ?? "",
       customer_response: c.customer_response ?? "", next_follow_up_date: c.next_follow_up_date ?? "",
+      business_unit: c.business_unit ?? "Parts",
     });
     setFormOpen(true);
     setMessage(null);
@@ -135,7 +141,9 @@ export default function CollectionsPage() {
     let status = form.status;
     if ((status === "For Follow-up" || status === "Not Yet Contacted") && form.promise_to_pay) status = "Payment Promised";
 
+    const inv = invoices.find((i) => i.id === form.invoice_id);
     const record = {
+      business_unit: inv?.business_unit ?? form.business_unit,
       customer_id: form.customer_id, invoice_id: form.invoice_id || null, collector_id: form.collector_id || me || null,
       contact_mode: form.contact_mode || null, contact_person: form.contact_person.trim() || null, contact_email: form.contact_email.trim() || null,
       follow_up_date: form.follow_up_date || null, status, promise_to_pay: form.promise_to_pay || null, promised_amount: promised,
@@ -209,14 +217,14 @@ export default function CollectionsPage() {
     })
     .sort((a, b) => (dueDate(a) ?? "9999").localeCompare(dueDate(b) ?? "9999"));
 
-  const formInvoices = invoices.filter((i) => i.customer_id === form.customer_id);
+  const formInvoices = invoices.filter((i) => i.customer_id === form.customer_id && i.business_unit === form.business_unit);
   const selectedInvoice = invoices.find((i) => i.id === form.invoice_id);
   const set = (k: keyof typeof EMPTY_FORM) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setForm({ ...form, [k]: e.target.value });
 
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <Stat label="Collected this month" value={peso(kpis.collected)} tone="accent" />
+        <Stat label={`Collected this month · ${unitLabel(unit)}`} value={peso(kpis.collected)} tone="accent" />
         <Stat label="Open promises" value={peso(kpis.promisedOpen)} />
         <Stat label="Follow-ups due today" value={String(kpis.dueToday)} />
         <Stat label="Overdue follow-ups" value={String(kpis.overdue)} tone={kpis.overdue ? "danger" : undefined} />
@@ -262,7 +270,7 @@ export default function CollectionsPage() {
                 <tr key={r.id} className="border-b last:border-0 align-top" style={{ borderColor: "var(--line)" }}>
                   <td className="p-3">
                     <Link href={`/dashboard/customers/${r.customer_id}`} className="font-semibold hover:underline">{r.customers?.name ?? "—"}</Link>
-                    <div className="text-xs" style={{ color: "var(--faint)" }}>{r.invoices ? `${r.invoices.invoice_number} · bal ${peso(r.invoices.balance)}` : "All invoices"}</div>
+                    <div className="text-xs" style={{ color: "var(--faint)" }}>{unit === "All" && <b>{r.business_unit === "Vehicle" ? "CBU · " : "Parts · "}</b>}{r.invoices ? `${r.invoices.invoice_number} · bal ${peso(r.invoices.balance)}` : "All invoices"}</div>
                   </td>
                   <td className="p-3">{fmtDate(r.follow_up_date)}<div className="text-xs" style={{ color: "var(--faint)" }}>{[r.contact_mode, r.contact_person].filter(Boolean).join(" · ")}</div></td>
                   <td className={`p-3 ${isOverdueFollowUp(r) ? "text-red-600 font-semibold" : ""}`}>{fmtDate(r.next_follow_up_date)}</td>
@@ -316,10 +324,15 @@ export default function CollectionsPage() {
                 </select>
               </Field>
             </div>
+            <Field label="Business unit">
+              <select className="input" value={form.business_unit} onChange={(e) => setForm({ ...form, business_unit: e.target.value, invoice_id: "" })}>
+                <option value="Parts">Parts</option><option value="Vehicle">Vehicles (CBU)</option>
+              </select>
+            </Field>
             <div className="md:col-span-2">
               <Field label="Invoice">
                 <select className="input" value={form.invoice_id} onChange={set("invoice_id")} disabled={!form.customer_id}>
-                  <option value="">All open invoices of this customer</option>
+                  <option value="">All open {form.business_unit === "Vehicle" ? "CBU" : "Parts"} invoices of this customer</option>
                   {formInvoices.map((i) => <option key={i.id} value={i.id}>{i.invoice_number} — {peso(i.balance)} ({i.days_outstanding > 0 ? `${i.days_outstanding}d past due` : "current"})</option>)}
                   {form.invoice_id && !selectedInvoice && <option value={form.invoice_id}>(invoice from an older upload)</option>}
                 </select>

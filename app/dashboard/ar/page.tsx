@@ -6,6 +6,8 @@ import { createClient } from "@/lib/supabase/client";
 import { fetchAll, peso, pesoShort, fmtDate } from "@/lib/fetch-all";
 import { Notice, Stat } from "@/components/ui";
 import { Search, PhoneCall, Download } from "lucide-react";
+import { useUnit } from "@/lib/use-unit";
+import { unitLabel } from "@/lib/business-unit";
 
 const BUCKETS = [
   { key: "all", label: "All" },
@@ -31,6 +33,7 @@ const inBucket = (r: any, b: BucketKey) =>
 
 export default function ARPage() {
   const supabase = createClient();
+  const unit = useUnit();
   const [rows, setRows] = useState<any[]>([]);
   const [query, setQuery] = useState("");
   const [bucket, setBucket] = useState<BucketKey>("all");
@@ -40,10 +43,11 @@ export default function ARPage() {
 
   useEffect(() => {
     // All open items (more than 1,000 rows, so fetched page by page).
-    fetchAll((f, t) => supabase.from("invoice_aging_current").select("*, customers(name, customer_code)")
-      .neq("balance", 0).order("days_outstanding", { ascending: false }).order("id").range(f, t))
+    setLoading(true);
+    fetchAll((f, t) => { const q = supabase.from("invoice_aging_current").select("*, customers(name, customer_code)").neq("balance", 0);
+      return (unit === "All" ? q : q.eq("business_unit", unit)).order("days_outstanding", { ascending: false }).order("id").range(f, t); })
       .then(setRows).catch((e) => setError(e.message)).finally(() => setLoading(false));
-  }, [supabase]);
+  }, [supabase, unit]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -64,14 +68,14 @@ export default function ARPage() {
     const body = filtered.map((r) => [r.customers?.customer_code, r.customers?.name, r.invoice_number, r.invoice_date, r.due_date, r.amount, r.balance, r.days_outstanding, r.aging_bucket].map(q).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob([head + "\n" + body], { type: "text/csv" }));
     const a = document.createElement("a");
-    a.href = url; a.download = `AR_open_items_${bucket}.csv`; a.click();
+    a.href = url; a.download = `AR_open_items_${unit}_${bucket}.csv`; a.click();
     URL.revokeObjectURL(url);
   }
 
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat label="Items shown" value={filtered.length.toLocaleString()} sub={`${rows.length.toLocaleString()} open items in total`} />
+        <Stat label="Items shown" value={filtered.length.toLocaleString()} sub={`${rows.length.toLocaleString()} open items · ${unitLabel(unit)}`} />
         <Stat label="Customers" value={String(totals.customers)} />
         <Stat label="Receivable (positive balances)" value={pesoShort(totals.receivable)} />
         <Stat label="Net balance" value={pesoShort(totals.balance)} sub="After credits" />
@@ -100,16 +104,17 @@ export default function ARPage() {
         <div className="card overflow-auto">
           <table className="w-full min-w-[1000px] text-sm">
             <thead><tr className="text-xs border-b" style={{ color: "var(--sub)", borderColor: "var(--line)" }}>
-              <th className="text-left p-3">Document</th><th className="text-left p-3">Customer</th><th className="text-left p-3">Invoice date</th>
+              <th className="text-left p-3">Document</th><th className="text-left p-3">Customer</th>{unit === "All" && <th className="text-left p-3">Unit</th>}<th className="text-left p-3">Invoice date</th>
               <th className="text-left p-3">Due date</th><th className="text-right p-3">Amount</th><th className="text-right p-3">Balance</th>
               <th className="text-right p-3">Days</th><th className="text-left p-3">Aging</th><th className="p-3"></th>
             </tr></thead>
             <tbody>
-              {filtered.length === 0 && <tr><td colSpan={9} className="p-5 text-center" style={{ color: "var(--faint)" }}>No items match.</td></tr>}
+              {filtered.length === 0 && <tr><td colSpan={10} className="p-5 text-center" style={{ color: "var(--faint)" }}>No items match.</td></tr>}
               {filtered.slice(0, limit).map((r) => (
                 <tr key={r.id} className="border-b last:border-0" style={{ borderColor: "var(--line)" }}>
                   <td className="p-3 font-semibold">{r.invoice_number}</td>
                   <td className="p-3"><Link href={`/dashboard/customers/${r.customer_id}`} className="hover:underline">{r.customers?.name}</Link></td>
+                  {unit === "All" && <td className="p-3 text-xs">{r.business_unit === "Vehicle" ? "CBU" : "Parts"}</td>}
                   <td className="p-3">{fmtDate(r.invoice_date)}</td>
                   <td className="p-3">{fmtDate(r.due_date)}</td>
                   <td className="p-3 text-right">{peso(r.amount)}</td>
@@ -133,7 +138,7 @@ export default function ARPage() {
             </tbody>
             {filtered.length > 0 && (
               <tfoot><tr className="font-bold border-t" style={{ borderColor: "var(--line)" }}>
-                <td className="p-3" colSpan={5}>Total ({filtered.length.toLocaleString()} items)</td>
+                <td className="p-3" colSpan={unit === "All" ? 6 : 5}>Total ({filtered.length.toLocaleString()} items)</td>
                 <td className="p-3 text-right">{peso(totals.balance)}</td><td colSpan={3}></td>
               </tr></tfoot>
             )}

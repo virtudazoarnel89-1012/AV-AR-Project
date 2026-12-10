@@ -8,6 +8,8 @@ import CustomerForm from "@/components/CustomerForm";
 import { Notice, Badge, Stat, Modal } from "@/components/ui";
 import { downloadMaster, parseMaster, FIELD_LABEL, type MasterChange } from "@/lib/customer-master";
 import { brandForCode } from "@/lib/ar-import";
+import { useUnit } from "@/lib/use-unit";
+import { unitLabel } from "@/lib/business-unit";
 import { Search, Plus, Pencil, ArrowUpDown, Download, Upload, AlertTriangle } from "lucide-react";
 
 type Row = any;
@@ -15,12 +17,14 @@ type SortKey = "name" | "receivable" | "overdue" | "over_90" | "max_days_overdue
 
 export default function CustomersPage() {
   const supabase = createClient();
+  const unit = useUnit();
   const [rows, setRows] = useState<Row[]>([]);
   const [customers, setCustomers] = useState<Record<string, any>>({});
   const [collectors, setCollectors] = useState<{ id: string; label: string }[]>([]);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"Active" | "Inactive" | "All">("Active");
   const [onlyBalance, setOnlyBalance] = useState(false);
+  useEffect(() => { setOnlyBalance(unit === "Vehicle"); }, [unit]);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "receivable", desc: true });
   const [editing, setEditing] = useState<any | null>(null);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -60,7 +64,7 @@ export default function CustomersPage() {
   const load = useCallback(async () => {
     try {
       const [summary, full, profs] = await Promise.all([
-        fetchAll((f, t) => supabase.from("ar_customer_summary").select("*").order("customer_id").range(f, t)),
+        fetchAll((f, t) => (unit === "All" ? supabase.from("ar_customer_summary").select("*") : supabase.from("ar_customer_unit_summary").select("*").eq("business_unit", unit)).order("customer_id").range(f, t)),
         fetchAll((f, t) => supabase.from("customers").select("*").order("id").range(f, t)),
         supabase.from("profiles").select("id, full_name, role").neq("role", "viewer").order("full_name"),
       ]);
@@ -71,7 +75,7 @@ export default function CustomersPage() {
       setMessage({ kind: "error", text: e.message });
     }
     setLoading(false);
-  }, [supabase]);
+  }, [supabase, unit]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -109,7 +113,7 @@ export default function CustomersPage() {
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Stat label="Customers shown" value={String(visible.length)} sub={`${rows.length} in master`} />
-        <Stat label="Receivable" value={pesoShort(totals.receivable)} />
+        <Stat label={`Receivable · ${unitLabel(unit)}`} value={pesoShort(totals.receivable)} />
         <Stat label="Overdue" value={pesoShort(totals.overdue)} tone="danger" />
         <Stat label="Over credit limit" value={String(totals.over)} tone={totals.over ? "danger" : undefined} sub="Receivable above limit" />
       </div>

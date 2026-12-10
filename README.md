@@ -205,3 +205,20 @@ supabase/
   policies.sql               - Row Level Security policies
 middleware.ts               - Route protection (redirects unauthenticated users)
 ```
+
+## Business units — Parts and Vehicles (CBU)
+
+The switch at the top of every page (**Parts · CBU · All**) filters the whole app and is remembered on the device.
+
+| Page | What the unit does |
+|---|---|
+| Dashboard | Uses the unit's own month-ends. "All" adds Parts + CBU of the same month. |
+| Customers / Customer 360 | Balances for the chosen unit; Customer 360 also shows both units side by side. |
+| Accounts Receivable | Open items of the unit (a Unit column appears under "All"). |
+| Collection Monitoring | Follow-ups of the unit; each follow-up records its unit (taken from the invoice). |
+| Statement of Account | Separate SOA per unit; "All" prints one combined SOA with a Unit column. |
+| Reports | Every report follows the unit; trend reports combine units by month under "All". |
+| Search | Invoices of the unit, tagged Parts / CBU. |
+| Uploads | Each sheet gets a unit, detected from the file name (VEHICLE / CBU → CBU, PARTS → Parts) — check it before importing. |
+
+Database: `supabase/stage6_business_units.sql` (already applied to the live project).

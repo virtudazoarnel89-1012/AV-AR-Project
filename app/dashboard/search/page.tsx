@@ -1,15 +1,18 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { peso } from "@/lib/fetch-all";
 import { Search, Users, FileText, ArrowRight } from "lucide-react";
+import { useUnit } from "@/lib/use-unit";
+import { unitLabel } from "@/lib/business-unit";
 
 type Result = { key: string; type: "Customer" | "Invoice"; label: string; sub: string; href: string };
 
 export default function SearchPage() {
   const supabase = createClient();
+  const unit = useUnit();
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Result[]>([]);
   const seq = useRef(0);
@@ -24,8 +27,8 @@ export default function SearchPage() {
     const [{ data: customers }, { data: invoices }] = await Promise.all([
       supabase.from("customers").select("id, name, customer_code, branch, tin")
         .or(`name.ilike.${like},customer_code.ilike.${like},branch.ilike.${like},tin.ilike.${like}`).limit(10),
-      supabase.from("invoice_aging_current").select("id, invoice_number, balance, days_outstanding, customer_id, customers(name)")
-        .ilike("invoice_number", like).limit(15),
+      (() => { const iq = supabase.from("invoice_aging_current").select("id, invoice_number, balance, days_outstanding, customer_id, business_unit, customers(name)").ilike("invoice_number", like);
+        return (unit === "All" ? iq : iq.eq("business_unit", unit)).limit(15); })(),
     ]);
     if (mine !== seq.current) return;
 
@@ -36,11 +39,14 @@ export default function SearchPage() {
       })),
       ...(invoices ?? []).map((i: any) => ({
         key: "i" + i.id, type: "Invoice" as const, label: i.invoice_number,
-        sub: `${i.customers?.name ?? ""} · balance ${peso(i.balance)}${i.days_outstanding > 0 ? ` · ${i.days_outstanding}d past due` : ""}`,
+        sub: `${i.business_unit === "Vehicle" ? "CBU" : "Parts"} · ${i.customers?.name ?? ""} · balance ${peso(i.balance)}${i.days_outstanding > 0 ? ` · ${i.days_outstanding}d past due` : ""}`,
         href: `/dashboard/customers/${i.customer_id}`,
       })),
     ]);
   }
+
+  // re-run when the unit switch changes
+  useEffect(() => { if (q.trim().length >= 2) runSearch(q); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [unit]);
 
   return (
     <div className="flex flex-col gap-4 max-w-2xl">
@@ -64,7 +70,7 @@ export default function SearchPage() {
           ))}
         </div>
       )}
-      <div className="text-xs" style={{ color: "var(--faint)" }}>Invoices are searched in the latest NetSuite aging upload. Tap a result to open the customer profile.</div>
+      <div className="text-xs" style={{ color: "var(--faint)" }}>Invoices are searched in the latest NetSuite aging upload of <b>{unitLabel(unit)}</b>. Tap a result to open the customer profile.</div>
     </div>
   );
 }

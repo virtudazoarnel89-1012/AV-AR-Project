@@ -9,6 +9,8 @@ import * as R from "@/lib/reports";
 import ReportView from "@/components/ReportView";
 import { Notice } from "@/components/ui";
 import { FileSpreadsheet, Printer, Lock } from "lucide-react";
+import { useUnit } from "@/lib/use-unit";
+import { monthGroups, combineTotals, unitTitle } from "@/lib/business-unit";
 
 type Key = "summary" | "detail" | "schedule" | "outstanding" | "unapplied" | "short" | "long" | "movement" | "collection" | "performance" | "soa";
 type Source = "aging" | "months" | "collections" | "soa";
@@ -37,9 +39,10 @@ const LATER = [
 
 export default function ReportsPage() {
   const supabase = createClient();
+  const unit = useUnit();
   const year = todayISO().slice(0, 4);
   const [key, setKey] = useState<Key>("summary");
-  const [uploads, setUploads] = useState<any[]>([]);
+  const [rawUploads, setRawUploads] = useState<any[]>([]);
   const [uploadId, setUploadId] = useState("");
   const [compareId, setCompareId] = useState("");
   const [from, setFrom] = useState(`${year}-01-01`);
@@ -52,9 +55,36 @@ export default function ReportsPage() {
   const [customers, setCustomers] = useState<Record<string, any>>({});
 
   const [aging, setAging] = useState<{ id: string; rows: R.AgingRow[] } | null>(null);
-  const [periods, setPeriods] = useState<R.PeriodRow[] | null>(null);
-  const [collections, setCollections] = useState<R.CollectionRow[] | null>(null);
-  const [soa, setSoa] = useState<R.SoaRow[] | null>(null);
+  const [rawPeriods, setPeriods] = useState<R.PeriodRow[] | null>(null);
+  const [rawCollections, setCollections] = useState<(R.CollectionRow & { unit: string })[] | null>(null);
+  const [rawSoa, setSoa] = useState<(R.SoaRow & { unit: string })[] | null>(null);
+
+  // Month-ends of the chosen unit. "All units" adds Parts + Vehicles of the same month.
+  const groups = useMemo(() => monthGroups(rawUploads, unit), [rawUploads, unit]);
+  const uploads = useMemo(() => groups.map(combineTotals), [groups]);
+  useEffect(() => {
+    setUploadId((cur) => groups.some((g) => g.key === cur) ? cur : groups[0]?.key ?? "");
+    setCompareId((cur) => groups.some((g) => g.key === cur) ? cur : groups[1]?.key ?? groups[0]?.key ?? "");
+  }, [groups]);
+  const group = groups.find((g) => g.key === uploadId);
+  const agingKey = `${unit}|${uploadId}|${group?.ids.join(",") ?? ""}`;
+  // customer balances per month group (sums both units for "All")
+  const periods = useMemo(() => {
+    if (!rawPeriods) return null;
+    const toGroup = new Map<string, string>();
+    for (const g of groups) for (const id of g.ids) toGroup.set(id, g.key);
+    const sum = new Map<string, R.PeriodRow>();
+    for (const p of rawPeriods) {
+      const gk = toGroup.get(p.upload_id); if (!gk) continue;
+      const k = `${gk}|${p.customer_id}`;
+      const cur = sum.get(k) ?? { upload_id: gk, customer_id: p.customer_id, net_balance: 0 };
+      cur.net_balance = Math.round((Number(cur.net_balance) + Number(p.net_balance)) * 100) / 100;
+      sum.set(k, cur);
+    }
+    return [...sum.values()];
+  }, [rawPeriods, groups]);
+  const collections = useMemo(() => rawCollections && rawCollections.filter((c) => unit === "All" || c.unit === unit), [rawCollections, unit]);
+  const soa = useMemo(() => rawSoa && rawSoa.filter((c) => unit === "All" || c.unit === unit || c.unit === "All"), [rawSoa, unit]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -69,9 +99,7 @@ export default function ReportsPage() {
           fetchAll((f, t) => supabase.from("customers").select("id, customer_code, name, brand").order("id").range(f, t)),
           supabase.from("company_settings").select("company_name").maybeSingle(),
         ]);
-        setUploads(ups ?? []);
-        setUploadId(ups?.[0]?.upload_id ?? "");
-        setCompareId(ups?.[1]?.upload_id ?? ups?.[0]?.upload_id ?? "");
+        setRawUploads(ups ?? []);
         setCustomers(Object.fromEntries(cust.map((c: any) => [c.id, { code: c.customer_code, name: c.name, brand: c.brand ?? "Other" }])));
         if (co?.company_name && co.company_name !== "Your Company") setCompany(co.company_name);
       } catch (e: any) { setError(e.message); }
@@ -84,46 +112,46 @@ export default function ReportsPage() {
     (async () => {
       if (!Object.keys(customers).length) return; // wait for customer names
       try {
-        if (meta.source === "aging" && uploadId && aging?.id !== uploadId) {
+        if (meta.source === "aging" && group && aging?.id !== agingKey) {
           setLoading(true);
           const rows = await fetchAll((f, t) => supabase.from("invoice_aging")
             .select("id, customer_id, transaction_type, invoice_date, invoice_number, due_date, days_outstanding, amount, balance, remarks, memo")
-            .eq("upload_id", uploadId).neq("balance", 0).order("id").range(f, t));
-          setAging({ id: uploadId, rows: rows.map((r: any) => ({
+            .in("upload_id", group.ids).neq("balance", 0).order("id").range(f, t));
+          setAging({ id: agingKey, rows: rows.map((r: any) => ({
             id: r.id, customer_id: r.customer_id, code: customers[r.customer_id]?.code ?? "", name: customers[r.customer_id]?.name ?? "(no customer)",
             brand: customers[r.customer_id]?.brand ?? "Other", transaction_type: r.transaction_type, invoice_date: r.invoice_date, invoice_number: r.invoice_number,
             due_date: r.due_date, days: r.days_outstanding, amount: Number(r.amount), balance: Number(r.balance), remarks: r.remarks, memo: r.memo,
           })) });
         }
-        if (meta.source === "months" && !periods) {
+        if (meta.source === "months" && !rawPeriods) {
           setLoading(true);
           setPeriods(await fetchAll((f, t) => supabase.from("ar_customer_period").select("upload_id, customer_id, net_balance").order("upload_id").order("customer_id").range(f, t)));
         }
-        if (meta.source === "collections" && !collections) {
+        if (meta.source === "collections" && !rawCollections) {
           setLoading(true);
           const rows = await fetchAll((f, t) => supabase.from("collections")
-            .select("id, customer_id, status, follow_up_date, created_at, promise_to_pay, promised_amount, amount_paid, actual_payment_date, payment_reference, customers(customer_code, name), invoices(invoice_number), profiles!collections_collector_id_fkey(full_name)")
+            .select("id, business_unit, customer_id, status, follow_up_date, created_at, promise_to_pay, promised_amount, amount_paid, actual_payment_date, payment_reference, customers(customer_code, name), invoices(invoice_number), profiles!collections_collector_id_fkey(full_name)")
             .order("id").range(f, t));
           setCollections(rows.map((r: any) => ({
-            id: r.id, customer_id: r.customer_id, customer: r.customers?.name ?? "", code: r.customers?.customer_code ?? "", invoice: r.invoices?.invoice_number ?? null,
+            id: r.id, unit: r.business_unit ?? "Parts", customer_id: r.customer_id, customer: r.customers?.name ?? "", code: r.customers?.customer_code ?? "", invoice: r.invoices?.invoice_number ?? null,
             collector: r.profiles?.full_name ?? "Unassigned", status: r.status, follow_up_date: r.follow_up_date, created_at: r.created_at,
             promise_to_pay: r.promise_to_pay, promised_amount: r.promised_amount, amount_paid: r.amount_paid, actual_payment_date: r.actual_payment_date, payment_reference: r.payment_reference,
           })));
         }
-        if (meta.source === "soa" && !soa) {
+        if (meta.source === "soa" && !rawSoa) {
           setLoading(true);
           const rows = await fetchAll((f, t) => supabase.from("soa_statements").select("*, customers(customer_code, name), profiles(full_name)").order("id").range(f, t));
-          setSoa(rows.map((r: any) => ({ created_at: r.created_at, customer: r.customers?.name ?? "", code: r.customers?.customer_code ?? "", as_of_date: r.as_of_date, net_balance: r.net_balance, action: r.action, email_to: r.email_to, template: r.template, by: r.profiles?.full_name ?? "" })));
+          setSoa(rows.map((r: any) => ({ unit: r.business_unit ?? "Parts", created_at: r.created_at, customer: r.customers?.name ?? "", code: r.customers?.customer_code ?? "", as_of_date: r.as_of_date, net_balance: r.net_balance, action: r.action, email_to: r.email_to, template: r.template, by: r.profiles?.full_name ?? "" })));
         }
       } catch (e: any) { setError(e.message); }
       setLoading(false);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, uploadId, customers]);
+  }, [key, agingKey, customers]);
 
   const upload = uploads.find((u) => u.upload_id === uploadId);
   const report: R.ReportOut | null = useMemo(() => {
-    const ag = aging?.id === uploadId ? aging.rows : null;
+    const ag = aging?.id === agingKey ? aging.rows : null;
     switch (key) {
       case "summary": return ag && R.agingSummary(ag, { byBrand, hideZero });
       case "detail": return ag && R.agingDetail(ag);
@@ -137,11 +165,11 @@ export default function ReportsPage() {
       case "performance": return collections && R.collectionPerformance(collections, from, to, todayISO());
       case "soa": return soa && R.soaHistory(soa, from, to);
     }
-  }, [key, aging, uploadId, periods, collections, soa, uploads, customers, byBrand, hideZero, maxShort, minDays, compareId, from, to]) ?? null;
+  }, [key, aging, agingKey, uploadId, periods, collections, soa, uploads, customers, byBrand, hideZero, maxShort, minDays, compareId, from, to]) ?? null;
 
-  const period = meta.source === "aging" ? (upload ? `As of ${fmtDate(upload.as_of_date)}` : "")
+  const period = `${unitTitle(unit)} · ` + (meta.source === "aging" ? (upload ? `As of ${fmtDate(upload.as_of_date)}` : "")
     : meta.source === "months" ? (key === "movement" ? "Month-end comparison" : `${uploads.length} month-ends`)
-    : `${fmtDate(from)} – ${fmtDate(to)}`;
+    : `${fmtDate(from)} – ${fmtDate(to)}`);
 
   function exportExcel() {
     if (!report) return;
@@ -154,13 +182,13 @@ export default function ReportsPage() {
     })));
   }
 
-  const groups = [...new Set(REPORTS.map((r) => r.group))];
+  const reportGroups = [...new Set(REPORTS.map((r) => r.group))];
 
   return (
     <div className="flex flex-col gap-4">
       {/* Report picker */}
       <div className="no-print grid grid-cols-1 md:grid-cols-3 gap-3">
-        {groups.map((g) => (
+        {reportGroups.map((g) => (
           <div key={g} className="card p-3">
             <div className="text-[11px] font-bold uppercase tracking-wider mb-1.5 px-1" style={{ color: "var(--sub)" }}>{g}</div>
             <div className="flex flex-col gap-1">

@@ -7,6 +7,8 @@ import { fetchAll, peso, fmtDate, todayISO } from "@/lib/fetch-all";
 import { SOA_TEMPLATES, fillTemplate, DEFAULT_SOA_NOTE } from "@/lib/soa-templates";
 import { Field, Notice } from "@/components/ui";
 import { Printer, Mail, Copy, Check, History, AlertTriangle } from "lucide-react";
+import { useUnit } from "@/lib/use-unit";
+import { monthGroups, unitLabel, unitTitle, type MonthGroup } from "@/lib/business-unit";
 
 const BUCKETS = [
   { key: "Current", label: "Current" }, { key: "1-30", label: "1–30 days" }, { key: "31-60", label: "31–60 days" },
@@ -17,8 +19,9 @@ const money = (v: any) => peso(v);
 
 export default function SOAPage() {
   const supabase = createClient();
+  const unit = useUnit();
   const [customers, setCustomers] = useState<any[]>([]);
-  const [uploads, setUploads] = useState<any[]>([]);
+  const [uploads, setUploads] = useState<MonthGroup[]>([]);
   const [company, setCompany] = useState<any>(null);
   const [me, setMe] = useState<{ id: string; name: string }>({ id: "", name: "" });
   const [customerId, setCustomerId] = useState("");
@@ -36,20 +39,22 @@ export default function SOAPage() {
     (async () => {
       const [{ data: { user } }, cust, { data: ups }, { data: co }] = await Promise.all([
         supabase.auth.getUser(),
-        fetchAll((f, t) => supabase.from("ar_customer_summary").select("customer_id, customer_code, name, net_balance, open_items").order("customer_id").range(f, t)),
-        supabase.from("ar_upload_totals").select("upload_id, reporting_month, reporting_year, as_of_date").eq("status", "Active").order("as_of_date", { ascending: false }),
+        fetchAll((f, t) => (unit === "All" ? supabase.from("ar_customer_summary").select("customer_id, customer_code, name, net_balance, open_items")
+          : supabase.from("ar_customer_unit_summary").select("customer_id, customer_code, name, net_balance, open_items").eq("business_unit", unit)).order("customer_id").range(f, t)),
+        supabase.from("ar_upload_totals").select("*").eq("status", "Active").order("as_of_date", { ascending: false }),
         supabase.from("company_settings").select("*").maybeSingle(),
       ]);
       const { data: prof } = user ? await supabase.from("profiles").select("full_name").eq("id", user.id).single() : { data: null };
       setMe({ id: user?.id ?? "", name: prof?.full_name && !prof.full_name.includes("@") ? prof.full_name : "" });
       setCustomers(cust.sort((a: any, b: any) => String(a.customer_code).localeCompare(String(b.customer_code))));
-      setUploads(ups ?? []);
-      setUploadId(ups?.[0]?.upload_id ?? "");
+      const groups = monthGroups(ups ?? [], unit);
+      setUploads(groups);
+      setUploadId((cur) => groups.some((g) => g.key === cur) ? cur : groups[0]?.key ?? "");
       setCompany(co);
       const pre = new URLSearchParams(window.location.search).get("customer");
       if (pre) setCustomerId(pre);
     })();
-  }, [supabase]);
+  }, [supabase, unit]);
 
   const [customer, setCustomer] = useState<any>(null);
   useEffect(() => {
@@ -59,18 +64,19 @@ export default function SOAPage() {
       .then(({ data }) => setHistory(data ?? []));
   }, [supabase, customerId]);
 
+  const upload = uploads.find((g) => g.key === uploadId);
+  const idsKey = upload?.ids.join(",") ?? "";
   useEffect(() => {
-    if (!customerId || !uploadId) { setItems([]); return; }
+    if (!customerId || !idsKey) { setItems([]); return; }
     setLoading(true);
     fetchAll((f, t) => supabase.from("invoice_aging")
-      .select("id, transaction_type, invoice_date, invoice_number, due_date, days_outstanding, aging_bucket, amount, balance")
-      .eq("upload_id", uploadId).eq("customer_id", customerId).neq("balance", 0)
-      .order("invoice_date").order("invoice_number").range(f, t))
+      .select("id, transaction_type, invoice_date, invoice_number, due_date, days_outstanding, aging_bucket, amount, balance, business_unit")
+      .in("upload_id", idsKey.split(",")).eq("customer_id", customerId).neq("balance", 0)
+      .order("business_unit").order("invoice_date").order("invoice_number").range(f, t))
       .then(setItems).catch((e) => setMessage({ kind: "error", text: e.message })).finally(() => setLoading(false));
-  }, [supabase, customerId, uploadId]);
+  }, [supabase, customerId, idsKey]);
 
-  const upload = uploads.find((u) => u.upload_id === uploadId);
-  const cutoff = upload?.as_of_date ?? todayISO();
+  const cutoff = upload?.asOf ?? todayISO();
   const totals = useMemo(() => {
     const charges = items.filter((i) => n(i.balance) > 0).reduce((s, i) => s + n(i.balance), 0);
     const credits = items.filter((i) => n(i.balance) < 0).reduce((s, i) => s + n(i.balance), 0);
@@ -102,7 +108,7 @@ export default function SOAPage() {
   async function log(action: string, withEmail = false) {
     if (!customer) return;
     const { error } = await supabase.from("soa_statements").insert({
-      customer_id: customer.id, upload_id: uploadId || null, as_of_date: cutoff, net_balance: Math.round(totals.net * 100) / 100,
+      customer_id: customer.id, upload_id: upload?.ids.length === 1 ? upload.ids[0] : null, business_unit: unit, as_of_date: cutoff, net_balance: Math.round(totals.net * 100) / 100,
       open_items: items.length, action, template: withEmail ? templateKey : null,
       email_to: withEmail ? email.to : null, email_cc: withEmail ? email.cc : null,
       subject: withEmail ? email.subject : null, body: withEmail ? email.body : null, generated_by: me.id,
@@ -115,7 +121,7 @@ export default function SOAPage() {
 
   function printSOA() {
     const old = document.title;
-    document.title = `SOA ${customer?.customer_code ?? ""} ${cutoff}`; // becomes the PDF file name
+    document.title = `SOA ${unit === "All" ? "" : unit + " "}${customer?.customer_code ?? ""} ${cutoff}`; // becomes the PDF file name
     log("Printed");
     window.print();
     setTimeout(() => (document.title = old), 500);
@@ -152,7 +158,7 @@ export default function SOAPage() {
         </div>
         <Field label="Cutoff (NetSuite aging as of)">
           <select className="input" value={uploadId} onChange={(e) => setUploadId(e.target.value)}>
-            {uploads.map((u) => <option key={u.upload_id} value={u.upload_id}>{fmtDate(u.as_of_date)} — {u.reporting_month} {u.reporting_year}</option>)}
+            {uploads.map((g) => <option key={g.key} value={g.key}>{fmtDate(g.asOf)} — {g.label}{unit === "All" ? ` (${g.units.map((x) => x === "Vehicle" ? "CBU" : x).join(" + ")})` : ""}</option>)}
           </select>
         </Field>
       </div>
@@ -191,6 +197,7 @@ export default function SOAPage() {
                   <div className="text-xl font-bold tracking-wide">STATEMENT OF ACCOUNT</div>
                   <div className="text-xs mt-1">Statement date: <b>{fmtDate(todayISO())}</b></div>
                   <div className="text-xs">Cutoff: <b>As of {fmtDate(cutoff)}</b></div>
+                  <div className="text-xs">Business unit: <b>{unitTitle(unit)}</b></div>
                 </div>
               </div>
 
@@ -216,16 +223,17 @@ export default function SOAPage() {
               <table className="w-full text-xs border-collapse">
                 <thead>
                   <tr className="border-y border-black">
-                    <th className="text-left py-1.5 pr-2">Date</th><th className="text-left py-1.5 pr-2">Type</th><th className="text-left py-1.5 pr-2">Document No.</th>
+                    {unit === "All" && <th className="text-left py-1.5 pr-2">Unit</th>}<th className="text-left py-1.5 pr-2">Date</th><th className="text-left py-1.5 pr-2">Type</th><th className="text-left py-1.5 pr-2">Document No.</th>
                     <th className="text-left py-1.5 pr-2">Due Date</th><th className="text-right py-1.5 pr-2">Days</th>
                     <th className="text-right py-1.5 pr-2">Original Amount</th><th className="text-right py-1.5">Balance</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {loading && <tr><td colSpan={7} className="py-4 text-center">Loading…</td></tr>}
-                  {!loading && items.length === 0 && <tr><td colSpan={7} className="py-4 text-center">No open items as of {fmtDate(cutoff)}.</td></tr>}
+                  {loading && <tr><td colSpan={unit === "All" ? 8 : 7} className="py-4 text-center">Loading…</td></tr>}
+                  {!loading && items.length === 0 && <tr><td colSpan={unit === "All" ? 8 : 7} className="py-4 text-center">No open items as of {fmtDate(cutoff)}.</td></tr>}
                   {items.map((i) => (
                     <tr key={i.id} className="border-b border-gray-200">
+                      {unit === "All" && <td className="py-1 pr-2">{i.business_unit === "Vehicle" ? "CBU" : "Parts"}</td>}
                       <td className="py-1 pr-2 whitespace-nowrap">{fmtDate(i.invoice_date)}</td>
                       <td className="py-1 pr-2">{i.transaction_type ?? "Invoice"}</td>
                       <td className="py-1 pr-2">{i.invoice_number}</td>
