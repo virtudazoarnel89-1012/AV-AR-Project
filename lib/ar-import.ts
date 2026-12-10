@@ -27,6 +27,7 @@ export type ParseResult = {
   headerRow: number;
   asOf: string | null;          // YYYY-MM-DD from "As of …"
   sourceTotal: number | null;   // the report's own grand "Total" row, for reconciliation
+  company: CompanyInfo;         // company details found in the report heading
   mapping: Partial<Record<Field, string>>;
   invoices: ParsedInvoice[];
   skipped: { row: number; reason: string }[];
@@ -176,11 +177,45 @@ function findAsOf(rows: unknown[][]): string | null {
   return null;
 }
 
+export type CompanyInfo = { company_name: string | null; address: string | null; tin: string | null; phone: string | null; contact_email: string | null };
+
+// Company details printed above the table (NetSuite puts the company name on the first row).
+// Report titles, dates and the "As of" line are ignored.
+export function findCompanyInfo(rows: unknown[][], headerRow: number): CompanyInfo {
+  const info: CompanyInfo = { company_name: null, address: null, tin: null, phone: null, contact_email: null };
+  const texts: string[] = [];
+  for (let r = 0; r < Math.min(headerRow, 10); r++) {
+    for (const cell of rows[r] ?? []) {
+      if (cell === null || cell === undefined || cell instanceof Date || typeof cell === "number") continue;
+      const t = String(cell).replace(/\s+/g, " ").trim();
+      if (t) texts.push(t);
+    }
+  }
+  const isTitle = (t: string) =>
+    /aging|a\/r |receivable|statement|summary|detail|report|as of|as at|period|page \d|printed|generated|currency|subsidiary:|^date|filters?:|^\d/i.test(t);
+  for (const t of texts) {
+    const tin = t.match(/\b(?:TIN|VAT\s*Reg(?:istration)?|Tax\s*(?:ID|No))[\s.:#]*(\d{3}[-\s]?\d{3}[-\s]?\d{3}(?:[-\s]?\d{3,5})?)/i)
+      ?? t.match(/^(\d{3}-\d{3}-\d{3}(?:-\d{3,5})?)$/);
+    if (tin && !info.tin) { info.tin = tin[1].replace(/\s/g, "-"); continue; }
+    const email = t.match(/[\w.+-]+@[\w-]+\.[\w.]+/);
+    if (email && !info.contact_email) info.contact_email = email[0];
+    const phone = t.match(/(?:tel|phone|telephone|mobile|contact)[\s.:#no]*([+()\d][\d\s()+-]{6,})/i) ?? t.match(/^(\+?63[\d\s()-]{8,}|\(0\d{1,2}\)\s?[\d\s-]{6,}|0\d{2,3}[\s-]?\d{3}[\s-]?\d{4})$/);
+    if (phone && !info.phone) info.phone = phone[1].trim();
+    if (email || phone) continue;
+    const looksLikeAddress = /\b(street|st\.|ave\.?|avenue|road|rd\.|blvd|brgy|barangay|city|bldg|building|tower|floor|\d+\/F|philippines|metro manila|taguig|makati|pasig|quezon|manila|cebu|davao)\b/i.test(t);
+    if (info.company_name && !info.address && looksLikeAddress && !/as of|aging|statement/i.test(t)) { info.address = t; continue; }
+    if (isTitle(t)) continue;
+    if (!info.company_name && /[A-Za-z]{3}/.test(t) && t.length <= 120 && !looksLikeAddress) { info.company_name = t; continue; }
+  }
+  return info;
+}
+
 function parseSheet(name: string, rows: unknown[][], rowIdx: number, map: Partial<Record<Field, number>>, points: number): ParseResult {
   const headers = rows[rowIdx] ?? [];
   const mapping: ParseResult["mapping"] = {};
   (Object.keys(map) as Field[]).forEach((f) => (mapping[f] = String(headers[map[f]!] ?? "")));
   const asOf = findAsOf(rows);
+  const company = findCompanyInfo(rows, rowIdx);
 
   const warnings: string[] = [];
   if (!asOf) warnings.push("No \"As of\" date found in the report heading — the reporting month you pick is used as the as-of date.");
@@ -266,6 +301,7 @@ function parseSheet(name: string, rows: unknown[][], rowIdx: number, map: Partia
     headerRow: rowIdx + 1,
     asOf,
     sourceTotal,
+    company,
     mapping,
     invoices,
     skipped,

@@ -51,6 +51,10 @@ Long Outstanding Receivables (60/90/120/180/365 days), Unapplied Payments & Cred
 movement between two month-ends). Collections (date range): Monthly Collection Report, Collection Performance (by collector
 and month: promises kept/broken, collected ÷ promised), SOA Sending History. Builders live in `lib/reports.ts`.
 
+**Company details from the report:** when you import a NetSuite report, the company name (first heading row) and any
+address, TIN, phone or email printed above the table are copied to Settings → Company & SOA — only into fields that are
+still empty, so anything you typed is kept. The preview shows what was found before you import.
+
 **Scaffolded / needs your finishing touches:**
 - Monthly Collection Trend chart — placeholder series; wire it to a real aggregate query
   grouping `collections.actual_payment_date` by month (query pattern is commented in

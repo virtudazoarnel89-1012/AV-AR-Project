@@ -2,10 +2,10 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { parseWorkbookAll, periodOf, brandForCode, makeCustomerCode, type ParseResult } from "@/lib/ar-import";
+import { parseWorkbookAll, periodOf, brandForCode, makeCustomerCode, type ParseResult, type CompanyInfo } from "@/lib/ar-import";
 import { fetchAll, peso, pesoShort, fmtDate } from "@/lib/fetch-all";
 import { Notice } from "@/components/ui";
-import { Upload, Download, Archive, Trash2, FileSpreadsheet, AlertTriangle } from "lucide-react";
+import { Upload, Download, Archive, Trash2, FileSpreadsheet, AlertTriangle, Building2 } from "lucide-react";
 
 type UploadRow = {
   id: string; reporting_month: string; reporting_year: number; upload_date: string; as_of_date: string | null;
@@ -18,6 +18,16 @@ type Candidate = {
 
 const BUCKET = "ar-uploads";
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const COMPANY_FIELDS: { key: keyof CompanyInfo; label: string }[] = [
+  { key: "company_name", label: "Company name" }, { key: "address", label: "Address" }, { key: "tin", label: "TIN" },
+  { key: "phone", label: "Phone" }, { key: "contact_email", label: "Email" },
+];
+// First value found for each field across all sheets of the file
+function mergedCompany(list: { result: ParseResult }[]): CompanyInfo {
+  const out: CompanyInfo = { company_name: null, address: null, tin: null, phone: null, contact_email: null };
+  for (const c of list) for (const f of COMPANY_FIELDS) if (!out[f.key] && c.result.company?.[f.key]) out[f.key] = c.result.company[f.key];
+  return out;
+}
 const lastDay = (y: number, m: string) => new Date(y, MONTHS.indexOf(m) + 1, 0).toLocaleDateString("en-CA");
 
 export default function UploadsPage() {
@@ -163,7 +173,8 @@ export default function UploadsPage() {
         done.push(`${c.month.slice(0, 3)} ${c.year}`);
       }
 
-      setMessage({ kind: "ok", text: `Imported ${done.length} month${done.length > 1 ? "s" : ""}: ${done.join(", ")}. Dashboard and reports now include them.` });
+      const filled = await fillCompanyDetails(mergedCompany(chosen));
+      setMessage({ kind: "ok", text: `Imported ${done.length} month${done.length > 1 ? "s" : ""}: ${done.join(", ")}. Dashboard and reports now include them.${filled.length ? ` Company ${filled.join(", ")} saved to Settings from the report heading.` : ""}` });
       reset();
     } catch (e: any) {
       if (done.length === 0) await supabase.storage.from(BUCKET).remove([path]);
@@ -172,6 +183,23 @@ export default function UploadsPage() {
       setBusy(null);
       load();
     }
+  }
+
+  // Copy company details from the report heading into Settings — only fields that are still empty.
+  async function fillCompanyDetails(found: CompanyInfo): Promise<string[]> {
+    if (!COMPANY_FIELDS.some((f) => found[f.key])) return [];
+    const { data: co } = await supabase.from("company_settings").select("*").maybeSingle();
+    if (!co) return [];
+    const update: Record<string, string> = {};
+    for (const f of COMPANY_FIELDS) {
+      const current = (co as any)[f.key];
+      const empty = !current || (f.key === "company_name" && current === "Your Company");
+      if (empty && found[f.key]) update[f.key] = found[f.key] as string;
+    }
+    if (!Object.keys(update).length) return [];
+    const { error } = await supabase.from("company_settings").update(update).eq("id", co.id ?? 1);
+    if (error) return []; // only admins can change company settings; the import itself still succeeded
+    return COMPANY_FIELDS.filter((f) => update[f.key]).map((f) => f.label.toLowerCase().replace("company ", ""));
   }
 
   async function download(row: UploadRow) {
@@ -265,6 +293,19 @@ export default function UploadsPage() {
                   </tbody>
                 </table>
               </div>
+              {(() => {
+                const co = mergedCompany(candidates);
+                const found = COMPANY_FIELDS.filter((f) => co[f.key]);
+                return found.length > 0 && (
+                  <div className="flex items-start gap-2 text-xs rounded-lg p-2.5 mb-3" style={{ background: "var(--accent-soft)" }}>
+                    <Building2 size={14} className="mt-0.5 shrink-0" style={{ color: "var(--accent)" }} />
+                    <div>
+                      <b>Company details found in the report heading:</b> {found.map((f) => `${f.label}: ${co[f.key]}`).join(" · ")}.
+                      <span style={{ color: "var(--sub)" }}> They'll fill any empty fields in Settings → Company & SOA (existing entries are kept).</span>
+                    </div>
+                  </div>
+                );
+              })()}
               <div className="flex flex-wrap gap-1.5 mb-3 text-xs" style={{ color: "var(--sub)" }}>
                 Columns used:
                 {Object.entries(candidates[0].result.mapping).map(([field, heading]) => (
