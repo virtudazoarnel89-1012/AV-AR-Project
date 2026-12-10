@@ -1,6 +1,7 @@
 "use client";
 
 import { createClient } from "@/lib/supabase/client";
+import { fetchAll } from "@/lib/fetch-all";
 import { BarChart3, Download } from "lucide-react";
 
 const REPORTS = ["Monthly AR Summary", "Customer Ledger", "Outstanding Balance", "Overdue Report", "Collection Efficiency", "Aging Report"];
@@ -9,10 +10,11 @@ export default function ReportsPage() {
   const supabase = createClient();
 
   async function exportCSV(name: string) {
-    const { data } = await supabase
+    // Fetched page by page: the aging has more than 1,000 rows.
+    const data = await fetchAll((f, t) => supabase
       .from("invoice_aging_current")
       .select("invoice_number, invoice_date, due_date, amount, balance, days_outstanding, aging_bucket, customers(name, customer_code)")
-      .order("days_outstanding", { ascending: false });
+      .order("days_outstanding", { ascending: false }).order("id").range(f, t));
     if (!data) return;
     // Quote every value so names like "Acme, Inc." don't break the columns.
     const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;

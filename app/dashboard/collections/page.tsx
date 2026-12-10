@@ -1,106 +1,87 @@
 "use client";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { Plus, Search, Pencil, Wallet, Trash2, X, CheckCircle2, AlertTriangle, CalendarClock, HandCoins, Ban } from "lucide-react";
+import { fetchAll, peso, fmtDate, todayISO } from "@/lib/fetch-all";
+import {
+  COLLECTION_STATUSES, CONTACT_MODES, STATUS_STYLE, isBroken, isOverdueFollowUp, isDueToday, isAwaiting,
+  needsEscalation, isClosed, isPromise, displayStatus, dueDate,
+} from "@/lib/collections";
+import { Modal, Field, Notice, Badge, Stat } from "@/components/ui";
+import { Plus, Search, Pencil, Wallet, Trash2, MessageSquareReply } from "lucide-react";
 
-// ---------- types ----------
-type Collection = {
-  id: string; customer_id: string | null; invoice_id: string | null; collector_id: string | null;
-  follow_up_date: string | null; promise_to_pay: string | null; promised_amount: number | null;
-  actual_payment_date: string | null; amount_paid: number | null; payment_reference: string | null;
-  contact_mode: string | null; status: string; remarks: string | null; updated_at: string;
-  customers?: { name: string; customer_code: string } | null;
-  invoices?: { invoice_number: string; balance: number } | null;
-  profiles?: { full_name: string } | null;
-};
+type Collection = any;
 type Option = { id: string; label: string };
 type InvoiceOption = { id: string; customer_id: string; invoice_number: string; balance: number; days_outstanding: number };
 
-const STATUSES = ["Pending", "Promised", "Partial", "Paid", "Escalated"];
-const MODES = ["Call", "Email", "SMS / Viber", "Visit", "Letter", "Other"];
-const STATUS_STYLE: Record<string, string> = {
-  Pending: "bg-slate-100 text-slate-600", Promised: "bg-blue-50 text-blue-700", Partial: "bg-amber-50 text-amber-700",
-  Paid: "bg-emerald-50 text-emerald-700", Escalated: "bg-red-50 text-red-700", Broken: "bg-red-100 text-red-700",
-};
-
-const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD in local time
-const peso = (n: number | null | undefined) =>
-  n == null ? "—" : `₱${Number(n).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const fmtDate = (d: string | null) => (d ? new Date(d + "T00:00:00").toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" }) : "—");
-
-const isBroken = (c: Collection) => !!c.promise_to_pay && c.promise_to_pay < today() && (c.status === "Promised" || c.status === "Partial");
-const isOverdueFollowUp = (c: Collection) => !!c.follow_up_date && c.follow_up_date < today() && c.status !== "Paid";
-const displayStatus = (c: Collection) => (isBroken(c) ? "Broken" : c.status);
-
-type Filter = "all" | "today" | "overdue" | "promises" | "broken" | "paid";
+type Filter = "open" | "today" | "overdue" | "promises" | "broken" | "awaiting" | "escalation" | "paid" | "all";
+const in7 = () => { const d = new Date(); d.setDate(d.getDate() + 7); return d.toLocaleDateString("en-CA"); };
 const FILTERS: { key: Filter; label: string; test: (c: Collection) => boolean }[] = [
-  { key: "all", label: "All open", test: (c) => c.status !== "Paid" },
-  { key: "today", label: "Follow up today", test: (c) => c.follow_up_date === today() && c.status !== "Paid" },
+  { key: "open", label: "All open", test: (c) => !isClosed(c) },
+  { key: "today", label: "Due today", test: isDueToday },
   { key: "overdue", label: "Overdue follow-ups", test: isOverdueFollowUp },
-  { key: "promises", label: "Promises this week", test: (c) => {
-      if (!c.promise_to_pay || isBroken(c) || c.status === "Paid") return false;
-      const in7 = new Date(); in7.setDate(in7.getDate() + 7);
-      return c.promise_to_pay <= in7.toLocaleDateString("en-CA");
-    } },
+  { key: "promises", label: "Promises due (7 days)", test: (c) => isPromise(c) && !isBroken(c) && !!c.promise_to_pay && c.promise_to_pay <= in7() },
   { key: "broken", label: "Broken promises", test: isBroken },
-  { key: "paid", label: "Paid", test: (c) => c.status === "Paid" },
+  { key: "awaiting", label: "No response yet", test: isAwaiting },
+  { key: "escalation", label: "Escalation", test: needsEscalation },
+  { key: "paid", label: "Fully paid", test: isClosed },
+  { key: "all", label: "Everything", test: () => true },
 ];
 
 const EMPTY_FORM = {
-  customer_id: "", invoice_id: "", collector_id: "", contact_mode: "Call", follow_up_date: today(),
-  status: "Pending", promise_to_pay: "", promised_amount: "", remarks: "",
+  customer_id: "", invoice_id: "", collector_id: "", contact_mode: "Call", contact_person: "", contact_email: "",
+  follow_up_date: todayISO(), status: "For Follow-up", promise_to_pay: "", promised_amount: "",
+  remarks: "", customer_response: "", next_follow_up_date: "",
 };
 
 export default function CollectionsPage() {
   const supabase = createClient();
   const [rows, setRows] = useState<Collection[]>([]);
-  const [customers, setCustomers] = useState<Option[]>([]);
+  const [customers, setCustomers] = useState<(Option & { contact?: string; email?: string })[]>([]);
   const [collectors, setCollectors] = useState<Option[]>([]);
   const [invoices, setInvoices] = useState<InvoiceOption[]>([]);
-  const [me, setMe] = useState<string>("");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [me, setMe] = useState("");
+  const [filter, setFilter] = useState<Filter>("open");
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
-  // follow-up form
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...EMPTY_FORM });
-  // payment form
   const [paying, setPaying] = useState<Collection | null>(null);
-  const [pay, setPay] = useState({ date: today(), amount: "", reference: "", fully: true });
+  const [pay, setPay] = useState({ date: todayISO(), amount: "", reference: "", fully: true });
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase
-      .from("collections")
-      .select("*, customers(name, customer_code), invoices(invoice_number, balance), profiles!collections_collector_id_fkey(full_name)")
-      .order("follow_up_date", { ascending: true, nullsFirst: false });
-    if (error) setMessage({ kind: "error", text: error.message });
-    setRows(data ?? []);
+    try {
+      const data = await fetchAll((f, t) => supabase.from("collections")
+        .select("*, customers(name, customer_code), invoices(invoice_number, balance), profiles!collections_collector_id_fkey(full_name)")
+        .order("created_at", { ascending: false }).range(f, t));
+      setRows(data);
+    } catch (e: any) { setMessage({ kind: "error", text: e.message }); }
     setLoading(false);
   }, [supabase]);
 
-  // Lookups: customers, people who can be collectors, open invoices (latest upload).
   useEffect(() => {
     (async () => {
-      const [{ data: { user } }, { data: cust }, { data: profs }, { data: inv }] = await Promise.all([
+      const [{ data: { user } }, cust, profs, inv] = await Promise.all([
         supabase.auth.getUser(),
-        supabase.from("customers").select("id, name, customer_code").eq("status", "Active").order("name"),
+        fetchAll((f, t) => supabase.from("customers").select("id, name, customer_code, contact_person, accounting_contact, email").eq("status", "Active").order("name").range(f, t)),
         supabase.from("profiles").select("id, full_name, role").neq("role", "viewer").order("full_name"),
-        supabase.from("invoice_aging_current").select("id, customer_id, invoice_number, balance, days_outstanding").gt("balance", 0).order("days_outstanding", { ascending: false }),
+        fetchAll((f, t) => supabase.from("invoice_aging_current").select("id, customer_id, invoice_number, balance, days_outstanding").gt("balance", 0).order("days_outstanding", { ascending: false }).range(f, t)),
       ]);
       setMe(user?.id ?? "");
-      setCustomers((cust ?? []).map((c: any) => ({ id: c.id, label: `${c.name} (${c.customer_code})` })));
-      setCollectors((profs ?? []).map((p: any) => ({ id: p.id, label: p.full_name })));
-      setInvoices(inv ?? []);
+      setCustomers(cust.map((c: any) => ({ id: c.id, label: `${c.name} (${c.customer_code})`, contact: c.accounting_contact || c.contact_person, email: c.email })));
+      setCollectors((profs.data ?? []).map((p: any) => ({ id: p.id, label: p.full_name })));
+      setInvoices(inv);
 
-      // Opened from the AR page: /dashboard/collections?new=1&customer=…&invoice=…
       const params = new URLSearchParams(window.location.search);
       if (params.get("new")) {
-        openNew({ customer_id: params.get("customer") ?? "", invoice_id: params.get("invoice") ?? "" }, user?.id ?? "");
+        const cid = params.get("customer") ?? "";
+        const c = cust.find((x: any) => x.id === cid);
+        openNew({ customer_id: cid, invoice_id: params.get("invoice") ?? "", contact_person: c?.accounting_contact || c?.contact_person || "", contact_email: c?.email || "" }, user?.id ?? "");
         window.history.replaceState(null, "", "/dashboard/collections");
       }
     })();
@@ -110,39 +91,56 @@ export default function CollectionsPage() {
 
   function openNew(prefill: Partial<typeof EMPTY_FORM> = {}, userId = me) {
     setEditingId(null);
-    setForm({ ...EMPTY_FORM, collector_id: userId, follow_up_date: today(), ...prefill });
+    setForm({ ...EMPTY_FORM, collector_id: userId, follow_up_date: todayISO(), ...prefill });
     setFormOpen(true);
     setMessage(null);
+  }
+
+  // Every follow-up is its own history record: "Next follow-up" starts a new one from the previous.
+  function openNext(c: Collection) {
+    openNew({
+      customer_id: c.customer_id ?? "", invoice_id: c.invoice_id ?? "", contact_mode: c.contact_mode ?? "Call",
+      contact_person: c.contact_person ?? "", contact_email: c.contact_email ?? "",
+      follow_up_date: c.next_follow_up_date && c.next_follow_up_date >= todayISO() ? c.next_follow_up_date : todayISO(),
+      status: isBroken(c) ? "For Follow-up" : c.status === "Fully Paid" ? "For Follow-up" : c.status,
+      promise_to_pay: isBroken(c) ? "" : c.promise_to_pay ?? "", promised_amount: isBroken(c) ? "" : c.promised_amount?.toString() ?? "",
+    });
   }
 
   function openEdit(c: Collection) {
     setEditingId(c.id);
     setForm({
       customer_id: c.customer_id ?? "", invoice_id: c.invoice_id ?? "", collector_id: c.collector_id ?? "",
-      contact_mode: c.contact_mode ?? "Call", follow_up_date: c.follow_up_date ?? "", status: c.status,
-      promise_to_pay: c.promise_to_pay ?? "", promised_amount: c.promised_amount?.toString() ?? "", remarks: c.remarks ?? "",
+      contact_mode: c.contact_mode ?? "Call", contact_person: c.contact_person ?? "", contact_email: c.contact_email ?? "",
+      follow_up_date: c.follow_up_date ?? "", status: c.status, promise_to_pay: c.promise_to_pay ?? "",
+      promised_amount: c.promised_amount?.toString() ?? "", remarks: c.remarks ?? "",
+      customer_response: c.customer_response ?? "", next_follow_up_date: c.next_follow_up_date ?? "",
     });
     setFormOpen(true);
     setMessage(null);
+  }
+
+  function chooseCustomer(id: string) {
+    const c = customers.find((x) => x.id === id);
+    setForm((f) => ({ ...f, customer_id: id, invoice_id: "", contact_person: f.contact_person || c?.contact || "", contact_email: f.contact_email || c?.email || "" }));
   }
 
   async function saveFollowUp() {
     if (!form.customer_id) { setMessage({ kind: "error", text: "Choose a customer." }); return; }
     const promised = form.promised_amount ? Number(form.promised_amount.replace(/,/g, "")) : null;
     if (promised !== null && (!isFinite(promised) || promised < 0)) { setMessage({ kind: "error", text: "Promised amount must be a positive number." }); return; }
+    if (form.next_follow_up_date && form.follow_up_date && form.next_follow_up_date < form.follow_up_date) {
+      setMessage({ kind: "error", text: "Next follow-up date can't be before this follow-up." }); return;
+    }
     let status = form.status;
-    if (status === "Pending" && form.promise_to_pay) status = "Promised"; // a promise date means it's a promise
+    if ((status === "For Follow-up" || status === "Not Yet Contacted") && form.promise_to_pay) status = "Payment Promised";
 
     const record = {
-      customer_id: form.customer_id,
-      invoice_id: form.invoice_id || null,
-      collector_id: form.collector_id || me || null,
-      contact_mode: form.contact_mode || null,
-      follow_up_date: form.follow_up_date || null,
-      status,
-      promise_to_pay: form.promise_to_pay || null,
-      promised_amount: promised,
-      remarks: form.remarks.trim() || null,
+      customer_id: form.customer_id, invoice_id: form.invoice_id || null, collector_id: form.collector_id || me || null,
+      contact_mode: form.contact_mode || null, contact_person: form.contact_person.trim() || null, contact_email: form.contact_email.trim() || null,
+      follow_up_date: form.follow_up_date || null, status, promise_to_pay: form.promise_to_pay || null, promised_amount: promised,
+      remarks: form.remarks.trim() || null, customer_response: form.customer_response.trim() || null,
+      next_follow_up_date: form.next_follow_up_date || null,
     };
     setSaving(true);
     const { error } = editingId
@@ -151,19 +149,18 @@ export default function CollectionsPage() {
     setSaving(false);
     if (error) {
       setMessage({ kind: "error", text: error.message.includes("row-level security")
-        ? "You can only save follow-ups assigned to yourself. Ask an admin or AR specialist to assign others."
-        : error.message });
+        ? "You can only save follow-ups assigned to yourself. Ask an admin or AR specialist to assign others." : error.message });
       return;
     }
     setFormOpen(false);
-    setMessage({ kind: "ok", text: editingId ? "Follow-up updated." : "Follow-up added." });
+    setMessage({ kind: "ok", text: editingId ? "Follow-up updated." : "Follow-up logged." });
     load();
   }
 
   function openPayment(c: Collection) {
     const remaining = c.promised_amount != null ? Math.max(c.promised_amount - (c.amount_paid ?? 0), 0) : c.invoices?.balance ?? 0;
     setPaying(c);
-    setPay({ date: today(), amount: remaining ? String(remaining) : "", reference: c.payment_reference ?? "", fully: true });
+    setPay({ date: todayISO(), amount: remaining ? String(remaining) : "", reference: c.payment_reference ?? "", fully: true });
     setMessage(null);
   }
 
@@ -171,13 +168,12 @@ export default function CollectionsPage() {
     if (!paying) return;
     const amount = Number(pay.amount.replace(/,/g, ""));
     if (!isFinite(amount) || amount <= 0) { setMessage({ kind: "error", text: "Enter the amount received." }); return; }
-    const totalPaid = Math.round(((paying.amount_paid ?? 0) + amount) * 100) / 100;
+    if (pay.date > todayISO()) { setMessage({ kind: "error", text: "Payment date can't be in the future." }); return; }
     setSaving(true);
     const { error } = await supabase.from("collections").update({
-      amount_paid: totalPaid,
-      actual_payment_date: pay.date,
-      payment_reference: pay.reference.trim() || null,
-      status: pay.fully ? "Paid" : "Partial",
+      amount_paid: Math.round(((paying.amount_paid ?? 0) + amount) * 100) / 100,
+      actual_payment_date: pay.date, payment_reference: pay.reference.trim() || null,
+      status: pay.fully ? "Fully Paid" : "Partially Paid",
     }).eq("id", paying.id);
     setSaving(false);
     if (error) { setMessage({ kind: "error", text: error.message }); return; }
@@ -187,19 +183,19 @@ export default function CollectionsPage() {
   }
 
   async function remove(c: Collection) {
+    if (Number(c.amount_paid) > 0) { setMessage({ kind: "error", text: "This record has a payment on it. Edit it instead of deleting, so the payment history is kept." }); return; }
     if (!confirm(`Delete this follow-up for ${c.customers?.name ?? "this customer"}?`)) return;
     const { error } = await supabase.from("collections").delete().eq("id", c.id);
     if (error) { setMessage({ kind: "error", text: error.message }); return; }
     load();
   }
 
-  // ---------- derived ----------
-  const monthStart = today().slice(0, 8) + "01";
+  const monthStart = todayISO().slice(0, 8) + "01";
   const kpis = useMemo(() => ({
     collected: rows.filter((r) => r.actual_payment_date && r.actual_payment_date >= monthStart).reduce((s, r) => s + Number(r.amount_paid ?? 0), 0),
-    promisedOpen: rows.filter((r) => (r.status === "Promised" || r.status === "Partial") && !isBroken(r))
-      .reduce((s, r) => s + Math.max(Number(r.promised_amount ?? 0) - Number(r.amount_paid ?? 0), 0), 0),
-    dueToday: rows.filter(FILTERS[1].test).length,
+    promisedOpen: rows.filter((r) => isPromise(r) && !isBroken(r)).reduce((s, r) => s + Math.max(Number(r.promised_amount ?? 0) - Number(r.amount_paid ?? 0), 0), 0),
+    dueToday: rows.filter(isDueToday).length,
+    overdue: rows.filter(isOverdueFollowUp).length,
     broken: rows.filter(isBroken).length,
   }), [rows, monthStart]);
 
@@ -208,87 +204,76 @@ export default function CollectionsPage() {
     .filter(FILTERS.find((f) => f.key === filter)!.test)
     .filter((r) => {
       const q = query.trim().toLowerCase();
-      if (!q) return true;
-      return [r.customers?.name, r.customers?.customer_code, r.invoices?.invoice_number, r.remarks, r.payment_reference]
+      return !q || [r.customers?.name, r.customers?.customer_code, r.invoices?.invoice_number, r.remarks, r.customer_response, r.payment_reference, r.contact_person]
         .some((v) => v?.toLowerCase().includes(q));
-    });
+    })
+    .sort((a, b) => (dueDate(a) ?? "9999").localeCompare(dueDate(b) ?? "9999"));
 
   const formInvoices = invoices.filter((i) => i.customer_id === form.customer_id);
   const selectedInvoice = invoices.find((i) => i.id === form.invoice_id);
+  const set = (k: keyof typeof EMPTY_FORM) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setForm({ ...form, [k]: e.target.value });
 
   return (
     <div className="flex flex-col gap-4">
-      {/* KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Kpi icon={<HandCoins size={16} />} label="Collected this month" value={peso(kpis.collected)} />
-        <Kpi icon={<Wallet size={16} />} label="Open promises" value={peso(kpis.promisedOpen)} />
-        <Kpi icon={<CalendarClock size={16} />} label="Follow-ups due today" value={String(kpis.dueToday)} />
-        <Kpi icon={<Ban size={16} />} label="Broken promises" value={String(kpis.broken)} danger={kpis.broken > 0} />
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <Stat label="Collected this month" value={peso(kpis.collected)} tone="accent" />
+        <Stat label="Open promises" value={peso(kpis.promisedOpen)} />
+        <Stat label="Follow-ups due today" value={String(kpis.dueToday)} />
+        <Stat label="Overdue follow-ups" value={String(kpis.overdue)} tone={kpis.overdue ? "danger" : undefined} />
+        <Stat label="Broken promises" value={String(kpis.broken)} tone={kpis.broken ? "danger" : undefined} />
       </div>
 
-      {/* Toolbar */}
       <div className="flex flex-wrap gap-2.5 items-center">
         <div className="relative flex-1 min-w-[200px]">
-          <Search size={14} className="absolute left-2.5 top-3 text-slate-400" />
-          <input className="w-full border border-slate-200 rounded-lg pl-8 pr-3 py-2 text-sm bg-white" placeholder="Search customer, invoice, OR no., remarks…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Search size={14} className="absolute left-2.5 top-3" style={{ color: "var(--faint)" }} />
+          <input className="input pl-8" placeholder="Search customer, invoice, OR no., remarks…" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
-        <button onClick={() => openNew()} className="flex items-center gap-1.5 bg-emerald-600 text-white text-sm font-semibold rounded-lg px-3.5 py-2">
-          <Plus size={14} /> New follow-up
-        </button>
+        <button onClick={() => openNew()} className="btn-accent"><Plus size={14} /> New follow-up</button>
       </div>
       <div className="flex gap-1.5 overflow-x-auto pb-1 -mt-1">
         {FILTERS.map((f) => (
-          <button key={f.key} onClick={() => setFilter(f.key)}
-            className={`whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold border ${filter === f.key ? "bg-navy-900 text-white border-navy-900" : "bg-white border-slate-200 text-slate-600"}`}>
+          <button key={f.key} onClick={() => setFilter(f.key)} className="whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold border"
+            style={filter === f.key ? { background: "var(--accent)", color: "var(--accent-ink)", borderColor: "var(--accent)" } : { borderColor: "var(--line)", color: "var(--sub)" }}>
             {f.label} <span className="opacity-70">({counts[f.key] ?? 0})</span>
           </button>
         ))}
       </div>
 
-      {message && (
-        <div className={`flex items-start gap-2 rounded-xl p-3 text-sm ${message.kind === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}>
-          {message.kind === "ok" ? <CheckCircle2 size={16} className="mt-0.5 shrink-0" /> : <AlertTriangle size={16} className="mt-0.5 shrink-0" />}
-          <div className="flex-1">{message.text}</div>
-          <button onClick={() => setMessage(null)}><X size={14} /></button>
-        </div>
-      )}
+      <Notice message={message} onClose={() => setMessage(null)} />
 
-      {/* Empty state */}
       {!loading && visible.length === 0 && (
-        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+        <div className="card p-8 text-center text-sm" style={{ color: "var(--sub)" }}>
           {rows.length === 0
             ? <>No follow-ups yet. Tap <b>New follow-up</b>, or use <b>Log follow-up</b> on an invoice in Accounts Receivable.</>
             : "Nothing matches this filter."}
         </div>
       )}
 
-      {/* Desktop table */}
       {visible.length > 0 && (
-        <div className="hidden md:block bg-white border border-slate-200 rounded-xl overflow-auto">
-          <table className="w-full min-w-[1000px] text-sm">
-            <thead><tr className="text-xs text-slate-500 border-b border-slate-200">
-              <th className="text-left p-3">Customer / Invoice</th><th className="text-left p-3">Follow-up</th>
-              <th className="text-left p-3">Collector</th><th className="text-left p-3">Promise</th>
-              <th className="text-left p-3">Paid</th><th className="text-left p-3">Status</th>
-              <th className="text-left p-3">Remarks</th><th className="p-3"></th>
+        <div className="hidden md:block card overflow-auto">
+          <table className="w-full min-w-[1100px] text-sm">
+            <thead><tr className="text-xs border-b" style={{ color: "var(--sub)", borderColor: "var(--line)" }}>
+              <th className="text-left p-3">Customer / Invoice</th><th className="text-left p-3">Follow-up</th><th className="text-left p-3">Next</th>
+              <th className="text-left p-3">Collector</th><th className="text-left p-3">Promise</th><th className="text-left p-3">Paid</th>
+              <th className="text-left p-3">Status</th><th className="text-left p-3">Remarks / response</th><th className="p-3"></th>
             </tr></thead>
             <tbody>
               {visible.map((r) => (
-                <tr key={r.id} className="border-b border-slate-100 align-top">
+                <tr key={r.id} className="border-b last:border-0 align-top" style={{ borderColor: "var(--line)" }}>
                   <td className="p-3">
-                    <div className="font-semibold">{r.customers?.name ?? "—"}</div>
-                    <div className="text-xs text-slate-400">{r.invoices ? `${r.invoices.invoice_number} · bal ${peso(r.invoices.balance)}` : "All invoices"}</div>
+                    <Link href={`/dashboard/customers/${r.customer_id}`} className="font-semibold hover:underline">{r.customers?.name ?? "—"}</Link>
+                    <div className="text-xs" style={{ color: "var(--faint)" }}>{r.invoices ? `${r.invoices.invoice_number} · bal ${peso(r.invoices.balance)}` : "All invoices"}</div>
                   </td>
-                  <td className={`p-3 ${isOverdueFollowUp(r) ? "text-red-600 font-semibold" : ""}`}>
-                    {fmtDate(r.follow_up_date)}
-                    {r.contact_mode && <div className="text-xs text-slate-400 font-normal">{r.contact_mode}</div>}
-                  </td>
+                  <td className="p-3">{fmtDate(r.follow_up_date)}<div className="text-xs" style={{ color: "var(--faint)" }}>{[r.contact_mode, r.contact_person].filter(Boolean).join(" · ")}</div></td>
+                  <td className={`p-3 ${isOverdueFollowUp(r) ? "text-red-600 font-semibold" : ""}`}>{fmtDate(r.next_follow_up_date)}</td>
                   <td className="p-3">{r.profiles?.full_name ?? "—"}</td>
-                  <td className="p-3">{r.promise_to_pay ? <>{fmtDate(r.promise_to_pay)}<div className="text-xs text-slate-400">{peso(r.promised_amount)}</div></> : "—"}</td>
-                  <td className="p-3">{r.amount_paid ? <>{peso(r.amount_paid)}<div className="text-xs text-slate-400">{fmtDate(r.actual_payment_date)}{r.payment_reference ? ` · ${r.payment_reference}` : ""}</div></> : "—"}</td>
-                  <td className="p-3"><Badge status={displayStatus(r)} /></td>
-                  <td className="p-3 text-slate-500 max-w-[220px]">{r.remarks}</td>
-                  <td className="p-3"><RowActions r={r} onEdit={openEdit} onPay={openPayment} onDelete={remove} /></td>
+                  <td className="p-3">{r.promise_to_pay ? <>{fmtDate(r.promise_to_pay)}<div className="text-xs" style={{ color: "var(--faint)" }}>{peso(r.promised_amount)}</div></> : "—"}</td>
+                  <td className="p-3">{r.amount_paid ? <>{peso(r.amount_paid)}<div className="text-xs" style={{ color: "var(--faint)" }}>{fmtDate(r.actual_payment_date)}{r.payment_reference ? ` · ${r.payment_reference}` : ""}</div></> : "—"}</td>
+                  <td className="p-3"><Badge className={STATUS_STYLE[displayStatus(r)]}>{displayStatus(r)}</Badge></td>
+                  <td className="p-3 max-w-[240px]" style={{ color: "var(--sub)" }}>
+                    {r.remarks}{r.customer_response && <div className="text-xs mt-1"><b>Response:</b> {r.customer_response}</div>}
+                  </td>
+                  <td className="p-3"><RowActions r={r} onEdit={openEdit} onPay={openPayment} onNext={openNext} onDelete={remove} /></td>
                 </tr>
               ))}
             </tbody>
@@ -296,158 +281,117 @@ export default function CollectionsPage() {
         </div>
       )}
 
-      {/* Mobile cards */}
       <div className="md:hidden flex flex-col gap-2.5">
         {visible.map((r) => (
-          <div key={r.id} className="bg-white border border-slate-200 rounded-xl p-3.5">
+          <div key={r.id} className="card p-3.5">
             <div className="flex justify-between gap-2 mb-1">
-              <div className="font-semibold text-sm">{r.customers?.name ?? "—"}</div>
-              <Badge status={displayStatus(r)} />
+              <Link href={`/dashboard/customers/${r.customer_id}`} className="font-semibold text-sm">{r.customers?.name ?? "—"}</Link>
+              <Badge className={STATUS_STYLE[displayStatus(r)]}>{displayStatus(r)}</Badge>
             </div>
-            <div className="text-xs text-slate-400 mb-2">{r.invoices ? `${r.invoices.invoice_number} · bal ${peso(r.invoices.balance)}` : "All invoices"}</div>
+            <div className="text-xs mb-2" style={{ color: "var(--faint)" }}>{r.invoices ? `${r.invoices.invoice_number} · bal ${peso(r.invoices.balance)}` : "All invoices"}</div>
             <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs mb-2">
-              <span className="text-slate-500">Follow-up</span>
-              <span className={isOverdueFollowUp(r) ? "text-red-600 font-semibold" : ""}>{fmtDate(r.follow_up_date)}{r.contact_mode ? ` · ${r.contact_mode}` : ""}</span>
-              <span className="text-slate-500">Promise</span><span>{r.promise_to_pay ? `${fmtDate(r.promise_to_pay)} · ${peso(r.promised_amount)}` : "—"}</span>
-              <span className="text-slate-500">Paid</span><span>{r.amount_paid ? `${peso(r.amount_paid)}${r.payment_reference ? ` · ${r.payment_reference}` : ""}` : "—"}</span>
-              <span className="text-slate-500">Collector</span><span>{r.profiles?.full_name ?? "—"}</span>
+              <span style={{ color: "var(--sub)" }}>Follow-up</span><span>{fmtDate(r.follow_up_date)}{r.contact_mode ? ` · ${r.contact_mode}` : ""}</span>
+              <span style={{ color: "var(--sub)" }}>Next</span><span className={isOverdueFollowUp(r) ? "text-red-600 font-semibold" : ""}>{fmtDate(r.next_follow_up_date)}</span>
+              <span style={{ color: "var(--sub)" }}>Promise</span><span>{r.promise_to_pay ? `${fmtDate(r.promise_to_pay)} · ${peso(r.promised_amount)}` : "—"}</span>
+              <span style={{ color: "var(--sub)" }}>Paid</span><span>{r.amount_paid ? `${peso(r.amount_paid)}${r.payment_reference ? ` · ${r.payment_reference}` : ""}` : "—"}</span>
             </div>
-            {r.remarks && <div className="text-xs text-slate-600 bg-slate-50 rounded-lg p-2 mb-2">{r.remarks}</div>}
-            <RowActions r={r} onEdit={openEdit} onPay={openPayment} onDelete={remove} />
+            {(r.remarks || r.customer_response) && (
+              <div className="text-xs rounded-lg p-2 mb-2" style={{ background: "var(--muted)" }}>
+                {r.remarks}{r.customer_response && <div className="mt-1"><b>Response:</b> {r.customer_response}</div>}
+              </div>
+            )}
+            <RowActions r={r} onEdit={openEdit} onPay={openPayment} onNext={openNext} onDelete={remove} />
           </div>
         ))}
       </div>
 
-      {/* Follow-up form */}
       {formOpen && (
-        <Modal title={editingId ? "Edit follow-up" : "New follow-up"} onClose={() => setFormOpen(false)}>
-          <Field label="Customer *">
-            <select className="input" value={form.customer_id} onChange={(e) => setForm({ ...form, customer_id: e.target.value, invoice_id: "" })}>
-              <option value="">Choose a customer…</option>
-              {customers.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-            </select>
-          </Field>
-          <Field label="Invoice">
-            <select className="input" value={form.invoice_id} onChange={(e) => setForm({ ...form, invoice_id: e.target.value })} disabled={!form.customer_id}>
-              <option value="">All open invoices of this customer</option>
-              {formInvoices.map((i) => <option key={i.id} value={i.id}>{i.invoice_number} — {peso(i.balance)} ({i.days_outstanding > 0 ? `${i.days_outstanding}d past due` : "current"})</option>)}
-              {form.invoice_id && !selectedInvoice && <option value={form.invoice_id}>(invoice from an older upload)</option>}
-            </select>
-          </Field>
-          <div className="grid grid-cols-2 gap-2.5">
-            <Field label="Follow-up date">
-              <input type="date" className="input" value={form.follow_up_date} onChange={(e) => setForm({ ...form, follow_up_date: e.target.value })} />
+        <Modal title={editingId ? "Edit follow-up" : "Log follow-up"} onClose={() => setFormOpen(false)} wide>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            <div className="md:col-span-2">
+              <Field label="Customer *">
+                <select className="input" value={form.customer_id} onChange={(e) => chooseCustomer(e.target.value)}>
+                  <option value="">Choose a customer…</option>
+                  {customers.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                </select>
+              </Field>
+            </div>
+            <div className="md:col-span-2">
+              <Field label="Invoice">
+                <select className="input" value={form.invoice_id} onChange={set("invoice_id")} disabled={!form.customer_id}>
+                  <option value="">All open invoices of this customer</option>
+                  {formInvoices.map((i) => <option key={i.id} value={i.id}>{i.invoice_number} — {peso(i.balance)} ({i.days_outstanding > 0 ? `${i.days_outstanding}d past due` : "current"})</option>)}
+                  {form.invoice_id && !selectedInvoice && <option value={form.invoice_id}>(invoice from an older upload)</option>}
+                </select>
+              </Field>
+            </div>
+            <Field label="Follow-up date"><input type="date" className="input" value={form.follow_up_date} onChange={set("follow_up_date")} /></Field>
+            <Field label="Communication method">
+              <select className="input" value={form.contact_mode} onChange={set("contact_mode")}>{CONTACT_MODES.map((m) => <option key={m}>{m}</option>)}</select>
             </Field>
-            <Field label="Contact by">
-              <select className="input" value={form.contact_mode} onChange={(e) => setForm({ ...form, contact_mode: e.target.value })}>
-                {MODES.map((m) => <option key={m}>{m}</option>)}
-              </select>
+            <Field label="Contact person"><input className="input" value={form.contact_person} onChange={set("contact_person")} /></Field>
+            <Field label="Email address"><input type="email" className="input" value={form.contact_email} onChange={set("contact_email")} /></Field>
+            <Field label="Collection status">
+              <select className="input" value={form.status} onChange={set("status")}>{COLLECTION_STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
             </Field>
-            <Field label="Promise to pay">
-              <input type="date" className="input" value={form.promise_to_pay} onChange={(e) => setForm({ ...form, promise_to_pay: e.target.value })} />
-            </Field>
-            <Field label="Promised amount">
-              <input inputMode="decimal" className="input" placeholder={selectedInvoice ? String(selectedInvoice.balance) : "0.00"} value={form.promised_amount} onChange={(e) => setForm({ ...form, promised_amount: e.target.value })} />
-            </Field>
-            <Field label="Collector">
-              <select className="input" value={form.collector_id} onChange={(e) => setForm({ ...form, collector_id: e.target.value })}>
+            <Field label="Assigned collector">
+              <select className="input" value={form.collector_id} onChange={set("collector_id")}>
                 {collectors.map((c) => <option key={c.id} value={c.id}>{c.label}{c.id === me ? " (me)" : ""}</option>)}
               </select>
             </Field>
-            <Field label="Status">
-              <select className="input" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                {STATUSES.map((s) => <option key={s}>{s}</option>)}
-              </select>
+            <Field label="Promised payment date"><input type="date" className="input" value={form.promise_to_pay} onChange={set("promise_to_pay")} /></Field>
+            <Field label="Promised amount">
+              <input inputMode="decimal" className="input" placeholder={selectedInvoice ? String(selectedInvoice.balance) : "0.00"} value={form.promised_amount} onChange={set("promised_amount")} />
             </Field>
+            <div className="md:col-span-2"><Field label="Collection remarks"><textarea className="input min-h-[64px]" placeholder="What was done, what was asked…" value={form.remarks} onChange={set("remarks")} /></Field></div>
+            <div className="md:col-span-2"><Field label="Customer response"><textarea className="input min-h-[52px]" placeholder="What the customer said" value={form.customer_response} onChange={set("customer_response")} /></Field></div>
+            <Field label="Next follow-up date"><input type="date" className="input" value={form.next_follow_up_date} onChange={set("next_follow_up_date")} /></Field>
           </div>
-          <Field label="Remarks">
-            <textarea className="input min-h-[80px]" placeholder="What the customer said, next step…" value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} />
-          </Field>
           <div className="flex gap-2 pt-1">
-            <button onClick={saveFollowUp} disabled={saving} className="flex-1 bg-emerald-600 text-white text-sm font-semibold rounded-lg py-2.5 disabled:opacity-60">{saving ? "Saving…" : "Save follow-up"}</button>
-            <button onClick={() => setFormOpen(false)} className="border border-slate-200 text-sm font-semibold rounded-lg px-4">Cancel</button>
+            <button onClick={saveFollowUp} disabled={saving} className="btn-accent flex-1">{saving ? "Saving…" : "Save follow-up"}</button>
+            <button onClick={() => setFormOpen(false)} className="btn-ghost">Cancel</button>
           </div>
         </Modal>
       )}
 
-      {/* Payment form */}
       {paying && (
         <Modal title={`Record payment — ${paying.customers?.name ?? ""}`} onClose={() => setPaying(null)}>
-          {paying.amount_paid ? <div className="text-xs text-slate-500">Already recorded: {peso(paying.amount_paid)}. This payment will be added to it.</div> : null}
+          {paying.amount_paid ? <div className="text-xs" style={{ color: "var(--sub)" }}>Already recorded: {peso(paying.amount_paid)}. This payment will be added to it.</div> : null}
           <div className="grid grid-cols-2 gap-2.5">
-            <Field label="Payment date">
-              <input type="date" className="input" value={pay.date} onChange={(e) => setPay({ ...pay, date: e.target.value })} />
-            </Field>
-            <Field label="Amount received *">
-              <input inputMode="decimal" className="input" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} />
-            </Field>
+            <Field label="Payment date"><input type="date" className="input" max={todayISO()} value={pay.date} onChange={(e) => setPay({ ...pay, date: e.target.value })} /></Field>
+            <Field label="Amount received *"><input inputMode="decimal" className="input" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></Field>
           </div>
-          <Field label="OR / check / reference no.">
-            <input className="input" placeholder="e.g. OR-12345 or BDO check 000123" value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} />
-          </Field>
+          <Field label="OR / CR / check / deposit reference"><input className="input" placeholder="e.g. OR-12345 or BDO check 000123" value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} /></Field>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={pay.fully} onChange={(e) => setPay({ ...pay, fully: e.target.checked })} />
-            Fully settled (uncheck for a partial payment)
+            Fully paid (uncheck for a partial payment)
           </label>
-          <div className="text-[11px] text-slate-400">Invoice balances update from your next NetSuite aging upload. This record feeds the collection reports.</div>
+          <div className="text-[11px]" style={{ color: "var(--faint)" }}>Invoice balances update from your next NetSuite aging upload. This record feeds collection reports and the dashboard.</div>
           <div className="flex gap-2 pt-1">
-            <button onClick={savePayment} disabled={saving} className="flex-1 bg-emerald-600 text-white text-sm font-semibold rounded-lg py-2.5 disabled:opacity-60">{saving ? "Saving…" : "Save payment"}</button>
-            <button onClick={() => setPaying(null)} className="border border-slate-200 text-sm font-semibold rounded-lg px-4">Cancel</button>
+            <button onClick={savePayment} disabled={saving} className="btn-accent flex-1">{saving ? "Saving…" : "Save payment"}</button>
+            <button onClick={() => setPaying(null)} className="btn-ghost">Cancel</button>
           </div>
         </Modal>
       )}
-
     </div>
   );
 }
 
-// ---------- small components ----------
-function Kpi({ icon, label, value, danger }: { icon: React.ReactNode; label: string; value: string; danger?: boolean }) {
+function RowActions({ r, onEdit, onPay, onNext, onDelete }: { r: Collection; onEdit: (c: Collection) => void; onPay: (c: Collection) => void; onNext: (c: Collection) => void; onDelete: (c: Collection) => void }) {
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-3.5">
-      <div className="flex justify-between items-start text-xs font-semibold text-slate-500">{label}<span className={danger ? "text-red-600" : "text-emerald-600"}>{icon}</span></div>
-      <div className={`text-lg font-bold mt-1 ${danger ? "text-red-600" : "text-navy-900"}`}>{value}</div>
-    </div>
-  );
-}
-
-function Badge({ status }: { status: string }) {
-  return <span className={`text-xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap h-fit ${STATUS_STYLE[status] ?? "bg-slate-100"}`}>{status === "Broken" ? "Broken promise" : status}</span>;
-}
-
-function RowActions({ r, onEdit, onPay, onDelete }: { r: Collection; onEdit: (c: Collection) => void; onPay: (c: Collection) => void; onDelete: (c: Collection) => void }) {
-  return (
-    <div className="flex gap-1.5">
-      {r.status !== "Paid" && (
+    <div className="flex gap-1.5 flex-wrap">
+      {!isClosed(r) && (
         <button onClick={() => onPay(r)} className="flex items-center gap-1 text-xs font-semibold text-emerald-700 border border-emerald-200 bg-emerald-50 rounded-md px-2 py-1">
           <Wallet size={12} /> Payment
         </button>
       )}
-      <button onClick={() => onEdit(r)} title="Edit" className="flex items-center gap-1 text-xs font-semibold border border-slate-200 rounded-md px-2 py-1"><Pencil size={12} /> Edit</button>
-      <button onClick={() => onDelete(r)} title="Delete" className="p-1.5 border border-slate-200 rounded-md text-slate-400"><Trash2 size={12} /></button>
-    </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <label className="text-xs font-semibold text-slate-500 block mb-1">{label}</label>
-      {children}
-    </div>
-  );
-}
-
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-end md:items-center justify-center" onClick={onClose}>
-      <div className="bg-white w-full md:max-w-lg rounded-t-2xl md:rounded-2xl p-4 flex flex-col gap-3 max-h-[92vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <div className="font-bold">{title}</div>
-          <button onClick={onClose}><X size={18} /></button>
-        </div>
-        {children}
-      </div>
+      {!isClosed(r) && (
+        <button onClick={() => onNext(r)} title="Log the next follow-up as a new history record" className="flex items-center gap-1 text-xs font-semibold border rounded-md px-2 py-1" style={{ borderColor: "var(--line)" }}>
+          <MessageSquareReply size={12} /> Next
+        </button>
+      )}
+      <button onClick={() => onEdit(r)} className="flex items-center gap-1 text-xs font-semibold border rounded-md px-2 py-1" style={{ borderColor: "var(--line)" }}><Pencil size={12} /> Edit</button>
+      <button onClick={() => onDelete(r)} title="Delete" className="p-1.5 border rounded-md" style={{ borderColor: "var(--line)", color: "var(--faint)" }}><Trash2 size={12} /></button>
     </div>
   );
 }

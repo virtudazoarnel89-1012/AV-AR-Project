@@ -34,9 +34,9 @@ export default function LoginPage() {
           <div className="w-9 h-9 rounded-lg bg-emerald-600 flex items-center justify-center">
             <ShieldCheck size={18} className="text-white" />
           </div>
-          <span className="font-extrabold text-lg text-navy-900">AV Accounts Receivable</span>
+          <span className="font-display font-bold text-xl text-navy-900">AV-AR Management System</span>
         </div>
-        <p className="text-sm text-slate-500 mb-6">Sign in to your AR portal</p>
+        <p className="text-sm text-slate-500 mb-6">Sign in to manage receivables and collections</p>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-3">
           <div>

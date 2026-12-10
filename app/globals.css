@@ -2,17 +2,116 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  background: #F6F8FA;
+/* ---------------------------------------------------------------
+   Theme tokens. Light = original look; Dark = Resolut-style
+   (near-black, lime accent). The theme toggle in the top bar adds
+   or removes the "dark" class on <html>.
+---------------------------------------------------------------- */
+:root {
+  --bg: #f6f8fa;
+  --card: #ffffff;
+  --muted: #f8fafc;
+  --line: #e2e8f0;
+  --text: #0f2137;
+  --sub: #64748b;
+  --faint: #94a3b8;
+  --accent: #0fa968;
+  --accent-ink: #ffffff;
+  --accent-soft: #ecfdf5;
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --warn: #d97706;
+  --warn-soft: #fffbeb;
+  --info: #2563eb;
+  --info-soft: #eff6ff;
+  --sidebar: #0f2137;
+}
+html.dark {
+  --bg: #0b0b0d;
+  --card: #151619;
+  --muted: #1c1d21;
+  --line: #2a2b31;
+  --text: #f4f4f5;
+  --sub: #a1a1aa;
+  --faint: #71717a;
+  --accent: #c6f432;
+  --accent-ink: #0b0b0d;
+  --accent-soft: rgba(198, 244, 50, 0.12);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.12);
+  --warn: #f59e0b;
+  --warn-soft: rgba(245, 158, 11, 0.12);
+  --info: #60a5fa;
+  --info-soft: rgba(96, 165, 250, 0.12);
+  --sidebar: #0f1012;
+  color-scheme: dark;
 }
 
-/* Form fields used in modals (Collections, etc.) */
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.font-display { font-family: Georgia, 'Times New Roman', serif; letter-spacing: -0.01em; }
+
+/* ---------------------------------------------------------------
+   Dark mode: map the light utility classes used across the app
+   to the dark tokens, so every page follows the theme.
+---------------------------------------------------------------- */
+html.dark .bg-white { background-color: var(--card); }
+html.dark .bg-slate-50, html.dark .hover\:bg-slate-50:hover { background-color: var(--muted); }
+html.dark .bg-slate-100 { background-color: #24252a; }
+html.dark .border-slate-100, html.dark .border-slate-200, html.dark .border { border-color: var(--line); }
+html.dark .text-navy-900 { color: var(--text); }
+html.dark .text-slate-600 { color: #d4d4d8; }
+html.dark .text-slate-500 { color: var(--sub); }
+html.dark .text-slate-400 { color: var(--faint); }
+html.dark .bg-navy-900 { background-color: #26272c; }
+html.dark .border-navy-900 { border-color: #3a3b42; }
+html.dark .bg-emerald-600 { background-color: var(--accent); color: var(--accent-ink); }
+html.dark .bg-emerald-600 svg { color: var(--accent-ink); }
+html.dark .border-emerald-600 { border-color: var(--accent); }
+html.dark .bg-emerald-50 { background-color: var(--accent-soft); }
+html.dark .text-emerald-600, html.dark .text-emerald-700, html.dark .text-emerald-800 { color: var(--accent); }
+html.dark .border-emerald-200 { border-color: rgba(198, 244, 50, 0.3); }
+html.dark .bg-red-50, html.dark .bg-red-100 { background-color: var(--danger-soft); }
+html.dark .text-red-600, html.dark .text-red-700 { color: var(--danger); }
+html.dark .bg-amber-50 { background-color: var(--warn-soft); }
+html.dark .text-amber-700, html.dark .text-amber-800 { color: var(--warn); }
+html.dark .bg-blue-50 { background-color: var(--info-soft); }
+html.dark .text-blue-700 { color: var(--info); }
+html.dark input, html.dark select, html.dark textarea { color: var(--text); }
+html.dark input::placeholder, html.dark textarea::placeholder { color: var(--faint); }
+
+/* Form fields used in modals (Collections, Customers, …) */
 @layer components {
   .input {
-    @apply w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white;
+    @apply w-full border rounded-lg px-3 py-2 text-sm;
+    background: var(--card);
+    border-color: var(--line);
   }
   .input:disabled {
-    @apply bg-slate-50 text-slate-400;
+    background: var(--muted);
+    color: var(--faint);
+  }
+  .card {
+    @apply rounded-xl border;
+    background: var(--card);
+    border-color: var(--line);
+  }
+  .btn-accent {
+    @apply text-sm font-semibold rounded-lg px-3.5 py-2 flex items-center gap-1.5 justify-center disabled:opacity-60;
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .btn-ghost {
+    @apply text-sm font-semibold rounded-lg px-3.5 py-2 border flex items-center gap-1.5 justify-center;
+    border-color: var(--line);
   }
 }
+
+/* Recharts text/grid follow the theme */
+.recharts-cartesian-axis-tick-value { fill: var(--sub); }
+.recharts-cartesian-grid line { stroke: var(--line); }
+.recharts-default-tooltip { background: var(--card) !important; border-color: var(--line) !important; color: var(--text); }

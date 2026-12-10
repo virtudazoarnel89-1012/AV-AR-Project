@@ -21,6 +21,14 @@ OR/reference, full or partial) and Delete, with filters (due today, overdue foll
 broken promises, paid) and month-to-date KPIs. Each open invoice on Accounts Receivable has a
 "Log follow-up" button. On phones, a menu button opens the navigation drawer.
 
+**Phase 1 — Foundation (AV-AR Management System blueprint, Option A: NetSuite is the book of record):**
+dark Resolut-style theme with light-mode toggle, grouped menu and page titles; dashboard with 8 KPIs from
+real data, Urgent Actions, Recent Activity, aging distribution, top 10 outstanding / overdue, historical AR
+and collection performance; full Customer Master (TIN, address, branch, contacts, CC emails, assigned AR);
+Customer 360 (Overview, Open Items, AR Aging, Collection History); 11 collection statuses with contact
+person, customer response and next follow-up, each follow-up kept as its own history record; AR page with
+aging filters, totals and CSV; clickable search. Lists read more than 1,000 rows via `lib/fetch-all.ts`.
+
 **Scaffolded / needs your finishing touches:**
 - Monthly Collection Trend chart — placeholder series; wire it to a real aggregate query
   grouping `collections.actual_payment_date` by month (query pattern is commented in
@@ -58,6 +66,7 @@ broken promises, paid) and month-to-date KPIs. Each open invoice on Accounts Rec
    instead of all three files (run it once only).
    Then run `supabase/stage2_import.sql` (Excel import support: latest-upload view + cascade delete).
    Then run `supabase/stage3_collections.sql` (collection amounts, Partial status, audit on collections).
+   Then run `supabase/phase1_foundation.sql` (Customer Master fields, 11 collection statuses, summary views).
 4. Create the auto-profile trigger so every new auth user gets a `profiles` row:
 
 ```sql
