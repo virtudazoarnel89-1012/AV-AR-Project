@@ -17,16 +17,28 @@ export async function fetchAll<T = any>(
   return all;
 }
 
-export const peso = (n: number | string | null | undefined, decimals = 2) =>
-  n == null || n === "" ? "—" : `₱${Number(n).toLocaleString("en-PH", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
+export const peso = (n: number | string | null | undefined, decimals = 2) => {
+  if (n == null || n === "") return "—";
+  const v = Number(n);
+  const s = `₱${Math.abs(v).toLocaleString("en-PH", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
+  return v < 0 && Math.abs(v) >= 0.5 * 10 ** -decimals ? `-${s}` : s;
+};
+
+// Accounting style for reports: negatives in brackets, e.g. (₱1,250.00)
+export const pesoAcct = (n: number | string | null | undefined) => {
+  const v = Number(n ?? 0);
+  const s = peso(Math.abs(v));
+  return v < -0.004 ? `(${s})` : s;
+};
 
 // Short form for KPI cards and charts: ₱32.34M, ₱845.2K
 export const pesoShort = (n: number | string | null | undefined) => {
   const v = Number(n ?? 0);
   const a = Math.abs(v);
-  if (a >= 1e6) return `₱${(v / 1e6).toFixed(2)}M`;
-  if (a >= 1e3) return `₱${(v / 1e3).toFixed(1)}K`;
-  return `₱${v.toFixed(0)}`;
+  const sign = v < 0 ? "-" : "";
+  if (a >= 1e6) return `${sign}₱${(a / 1e6).toFixed(2)}M`;
+  if (a >= 1e3) return `${sign}₱${(a / 1e3).toFixed(1)}K`;
+  return `${sign}₱${a.toFixed(0)}`;
 };
 
 export const fmtDate = (d: string | null | undefined) =>

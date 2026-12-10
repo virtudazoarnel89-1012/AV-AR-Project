@@ -44,6 +44,13 @@ Balance by Remarks and Key Observations with a reconciliation check against the 
 NetSuite's Age column. 10 themes (Midnight Lime, Classic Light, Summer, White Christmas, Ocean Breeze, Sunset Glow,
 Forest, Cherry Blossom, Autumn Harvest, Royal Gold) with a 3D look; pick from the palette button in the top bar.
 
+**Phase 7 — Reports:** 11 reports, each with Excel export (multi-sheet where needed) and Print/PDF, negatives in brackets.
+Aging (any month-end): AR Aging Summary (brand subtotals), AR Aging Detail, Customer Outstanding Balance (ranked, % share),
+Long Outstanding Receivables (60/90/120/180/365 days), Unapplied Payments & Credits (by type and customer), Short Payments
+(partly paid invoices, optional ₱ threshold). Trends: Monthly AR Schedule, Historical AR Movement (month-end table + customer
+movement between two month-ends). Collections (date range): Monthly Collection Report, Collection Performance (by collector
+and month: promises kept/broken, collected ÷ promised), SOA Sending History. Builders live in `lib/reports.ts`.
+
 **Scaffolded / needs your finishing touches:**
 - Monthly Collection Trend chart — placeholder series; wire it to a real aggregate query
   grouping `collections.actual_payment_date` by month (query pattern is commented in
