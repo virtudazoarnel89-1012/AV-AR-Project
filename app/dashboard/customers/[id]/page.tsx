@@ -8,7 +8,7 @@ import { fetchAll, peso, pesoShort, fmtDate } from "@/lib/fetch-all";
 import { STATUS_STYLE, displayStatus } from "@/lib/collections";
 import CustomerForm from "@/components/CustomerForm";
 import { Badge, Stat, Notice } from "@/components/ui";
-import { ArrowLeft, Pencil, PhoneCall, Download, Mail, Phone, MapPin, User, Building2 } from "lucide-react";
+import { ArrowLeft, Pencil, PhoneCall, Download, Mail, Phone, MapPin, User, Building2, ScrollText } from "lucide-react";
 
 const TABS = ["Overview", "Open Items", "AR Aging", "Collection History"] as const;
 type Tab = (typeof TABS)[number];
@@ -88,6 +88,7 @@ export default function Customer360() {
         </div>
         <div className="flex gap-2 flex-wrap">
           <Link href={`/dashboard/collections?new=1&customer=${customer.id}`} className="btn-accent"><PhoneCall size={14} /> Log follow-up</Link>
+          <Link href={`/dashboard/soa?customer=${customer.id}`} className="btn-ghost"><ScrollText size={14} /> SOA</Link>
           <button onClick={() => setEditing(true)} className="btn-ghost"><Pencil size={14} /> Edit</button>
         </div>
       </div>

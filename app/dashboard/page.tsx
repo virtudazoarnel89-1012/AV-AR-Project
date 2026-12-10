@@ -16,7 +16,7 @@ export default async function DashboardPage() {
 
   const [summary, uploadTotals, collections, oldest, recentUploads] = await Promise.all([
     fetchAll((f, t) => supabase.from("ar_customer_summary").select("*").order("customer_id").range(f, t)),
-    supabase.from("ar_upload_totals").select("*").neq("status", "Archived").order("reporting_year").order("month_no"),
+    supabase.from("ar_upload_totals").select("*").eq("status", "Active").gt("invoices", 0).order("as_of_date"),
     fetchAll((f, t) => supabase.from("collections")
       .select("id, customer_id, status, follow_up_date, next_follow_up_date, promise_to_pay, promised_amount, amount_paid, actual_payment_date, payment_reference, updated_at, created_at, customers(name)")
       .order("id").range(f, t)),
@@ -44,7 +44,7 @@ export default async function DashboardPage() {
     { label: "Total Current", value: pesoShort(sum("current_amt")), sub: "Not yet due", icon: CalendarCheck, tone: "accent" },
     { label: "Collections This Month", value: pesoShort(collectedThisMonth), sub: "Recorded in Collection Monitoring", icon: HandCoins, tone: "accent" },
     { label: "Unapplied Credits", value: pesoShort(sum("unapplied_credits")), sub: "Credit memos / payments not applied", icon: Undo2 },
-    { label: "Outstanding Over 90 Days", value: pesoShort(sum("over_90")), sub: `${receivable ? ((sum("over_90") / receivable) * 100).toFixed(1) : 0}% of AR`, icon: Hourglass, tone: "danger" },
+    { label: "Outstanding Over 90 Days", value: pesoShort(sum("over_90")), sub: `${receivable ? ((sum("over_90") / receivable) * 100).toFixed(1) : 0}% of AR · ${pesoShort(sum("over_120"))} over 120`, icon: Hourglass, tone: "danger" },
     { label: "Active Customers", value: String(activeCustomers), sub: `${summary.length} in customer master`, icon: Users },
   ];
 
@@ -96,7 +96,7 @@ export default async function DashboardPage() {
     <div className="flex flex-col gap-5">
       {latest && (
         <div className="text-xs" style={{ color: "var(--sub)" }}>
-          Showing the <b style={{ color: "var(--text)" }}>{latest.reporting_month} {latest.reporting_year}</b> NetSuite aging ({latest.invoices.toLocaleString()} open items). Aging is computed as of today, {fmtDate(todayISO())}.
+          Showing the NetSuite aging <b style={{ color: "var(--text)" }}>as of {fmtDate(latest.as_of_date)}</b> ({latest.invoices.toLocaleString()} open items). Days past due are counted as of that date.
         </div>
       )}
 

@@ -115,3 +115,37 @@ html.dark input::placeholder, html.dark textarea::placeholder { color: var(--fai
 .recharts-cartesian-axis-tick-value { fill: var(--sub); }
 .recharts-cartesian-grid line { stroke: var(--line); }
 .recharts-default-tooltip { background: var(--card) !important; border-color: var(--line) !important; color: var(--text); }
+
+/* ---------------------------------------------------------------
+   Printing (reports and SOA): always light, no menu or buttons.
+---------------------------------------------------------------- */
+.print-only { display: none; }
+@media print {
+  @page { size: A4; margin: 12mm; }
+  html, html.dark {
+    --bg: #ffffff; --card: #ffffff; --muted: #f3f4f6; --line: #d1d5db; --text: #111111;
+    --sub: #4b5563; --faint: #6b7280; --accent: #111111; --accent-ink: #ffffff; --danger: #b91c1c;
+    color-scheme: light;
+  }
+  html.dark .bg-white, html.dark .bg-slate-50 { background: #ffffff !important; }
+  body { background: #ffffff !important; color: #111111 !important; font-size: 10pt; }
+  .no-print { display: none !important; }
+  .print-only { display: block !important; }
+  .print-full { margin-left: 0 !important; }
+  main { padding: 0 !important; }
+  .card { border: none !important; box-shadow: none !important; padding: 0 !important; }
+  .overflow-auto { overflow: visible !important; }
+  table { min-width: 0 !important; width: 100% !important; }
+  .report-table td, .report-table th { padding: 3px 5px !important; font-size: 8.5pt; }
+  tr { break-inside: avoid; }
+  thead { display: table-header-group; }
+  tfoot { display: table-footer-group; }
+  a { color: inherit !important; text-decoration: none !important; }
+}
+
+/* SOA paper is always printed-looking (white), even in dark mode */
+html.dark .soa-paper .border, html.dark .soa-paper [class*="border-gray"] { border-color: #d1d5db; }
+html.dark .soa-paper .border-black { border-color: #111; }
+@media print {
+  .soa-paper { box-shadow: none !important; padding: 0 !important; border-radius: 0 !important; }
+}

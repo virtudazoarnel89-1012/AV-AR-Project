@@ -1,55 +1,63 @@
-// Reads an AR aging / open-invoice export (.xlsx, .xls or .csv — e.g. NetSuite "A/R Aging Detail")
-// and turns it into clean invoice rows. Runs in the browser; nothing is sent anywhere until you import.
+// Reads NetSuite "A/R Aging Detail" exports (.xlsx, .xls or .csv) and turns them into clean rows.
+// Runs in the browser; nothing is saved until you press Import.
 //
-// It finds the right sheet and header row by itself, so extra title rows, logos or a
-// "Summary" sheet at the front of the file are fine.
+// • Finds the invoice table by its headings, so title rows, a Summary sheet or side tables are fine.
+// • Reads the "As of <date>" line so aging is measured as of the report date (like NetSuite's Age).
+// • A workbook with one tab per month (JANUARY 2026 … NOVEMBER 2026) is read as several months.
 import * as XLSX from "xlsx";
 
 export type ParsedInvoice = {
-  row: number;            // row number in the Excel sheet (for error messages)
+  row: number;
   invoice_number: string;
   customer_name: string;
   customer_code: string | null;
-  invoice_date: string;   // YYYY-MM-DD
-  due_date: string;       // YYYY-MM-DD
+  transaction_type: string | null;
+  invoice_date: string;
+  due_date: string;
   amount: number;
   balance: number;
   terms: string | null;
+  remarks: string | null;
+  memo: string | null;
 };
 
 export type ParseResult = {
   sheetName: string;
   headerRow: number;
-  mapping: Partial<Record<Field, string>>; // field → the column heading we used
+  asOf: string | null;          // YYYY-MM-DD from "As of …"
+  mapping: Partial<Record<Field, string>>;
   invoices: ParsedInvoice[];
   skipped: { row: number; reason: string }[];
   warnings: string[];
-  totals: { amount: number; balance: number; customers: number };
+  totals: { amount: number; balance: number; receivable: number; customers: number };
+  score: number;
 };
 
 type Field =
-  | "invoice_number" | "customer_name" | "customer_code" | "invoice_date"
-  | "due_date" | "amount" | "balance" | "terms";
+  | "invoice_number" | "customer_name" | "customer_code" | "invoice_date" | "due_date"
+  | "amount" | "balance" | "terms" | "transaction_type" | "remarks" | "memo";
 
-// Column headings we recognise for each field (compared lower-case, without punctuation).
 const SYNONYMS: Record<Field, string[]> = {
   invoice_number: ["invoice number", "invoice no", "invoice", "document number", "document no", "doc no", "doc number", "number", "ref no", "reference", "transaction number", "tran id", "si no", "si number", "invoice #"],
-  customer_name: ["customer name", "customer", "name", "client", "client name", "account name", "customer job", "company name", "bill to"],
+  customer_name: ["customer name", "customer", "name", "client", "client name", "account name", "customer job", "customer project", "company name", "bill to"],
   customer_code: ["customer code", "customer id", "customer no", "customer number", "client code", "account code", "account no", "cust id", "entity id"],
   invoice_date: ["invoice date", "date", "transaction date", "document date", "doc date", "trandate", "billing date", "posting date"],
   due_date: ["due date", "duedate", "date due", "maturity date", "due"],
-  amount: ["amount", "original amount", "invoice amount", "amount gross", "gross amount", "total", "total amount", "orig amount", "amount foreign currency"],
-  balance: ["amount remaining", "open balance", "balance", "balance due", "amount due", "outstanding", "outstanding balance", "remaining", "open amount", "amount open", "unpaid amount", "total open balance", "open"],
+  amount: ["amount gross", "amount", "original amount", "invoice amount", "gross amount", "total", "total amount", "orig amount", "amount foreign currency"],
+  balance: ["open balance", "amount remaining", "balance", "balance due", "amount due", "outstanding", "outstanding balance", "remaining", "open amount", "amount open", "unpaid amount", "total open balance", "open"],
   terms: ["terms", "payment terms", "credit terms"],
+  transaction_type: ["transaction type", "type", "document type", "tran type"],
+  remarks: ["remarks", "remark", "status remarks", "collection remarks"],
+  memo: ["memo", "description", "notes"],
 };
 
 const REQUIRED: Field[] = ["invoice_number", "customer_name"];
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 
 function norm(v: unknown): string {
   return String(v ?? "").toLowerCase().replace(/[#.:_()\-/]/g, " ").replace(/\s+/g, " ").trim();
 }
 
-// How well a heading matches a field: 3 = exact synonym, 2 = starts with one, 1 = contains one, 0 = no.
 function score(heading: string, field: Field): number {
   const h = norm(heading);
   if (!h) return 0;
@@ -67,8 +75,8 @@ function mapHeaders(headers: unknown[]): { map: Partial<Record<Field, number>>; 
   const map: Partial<Record<Field, number>> = {};
   const used = new Set<number>();
   let points = 0;
-  // Assign the most specific fields first so "Amount Remaining" goes to balance, not amount.
-  const order: Field[] = ["balance", "due_date", "customer_code", "invoice_number", "invoice_date", "customer_name", "amount", "terms"];
+  // Most specific first so "Open Balance" goes to balance and "Transaction Type" isn't taken as a date.
+  const order: Field[] = ["balance", "due_date", "transaction_type", "customer_code", "invoice_number", "invoice_date", "customer_name", "amount", "terms", "remarks", "memo"];
   for (const f of order) {
     let bestCol = -1, bestScore = 0;
     headers.forEach((h, i) => {
@@ -86,25 +94,28 @@ const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.ge
 
 export function toISODate(v: unknown): string | null {
   if (v === null || v === undefined || v === "") return null;
-  if (v instanceof Date && !isNaN(v.getTime())) return iso(v);
+  if (v instanceof Date && !isNaN(v.getTime())) {
+    // Excel dates can land a few seconds before midnight after time-zone conversion; round to the nearest day.
+    return iso(new Date(v.getTime() + 12 * 3600 * 1000));
+  }
   if (typeof v === "number") {
-    if (v < 20000 || v > 80000) return null; // not a plausible Excel date serial (1954–2119)
+    if (v < 20000 || v > 80000) return null;
     const p = XLSX.SSF.parse_date_code(v);
     return p ? `${p.y}-${pad(p.m)}-${pad(p.d)}` : null;
   }
   const s = String(v).trim();
-  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);           // 2026-07-26
+  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
   if (m) return `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
-  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);            // 7/26/2026 (US, as NetSuite PH exports)
+  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);
   if (m) {
-    let [, a, b, y] = m;
-    let year = +y < 100 ? 2000 + +y : +y;
+    const [, a, b, y] = m;
+    const year = +y < 100 ? 2000 + +y : +y;
     let month = +a, day = +b;
-    if (month > 12 && day <= 12) [month, day] = [day, month];        // 26/07/2026 → day-first
+    if (month > 12 && day <= 12) [month, day] = [day, month];
     if (month < 1 || month > 12 || day < 1 || day > 31) return null;
     return `${year}-${pad(month)}-${pad(day)}`;
   }
-  const d = new Date(s);                                             // "Jul 26, 2026", "26-Jul-2026"
+  const d = new Date(s);
   return isNaN(d.getTime()) ? null : iso(d);
 }
 
@@ -112,9 +123,9 @@ export function toNumber(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null;
   if (typeof v === "number") return isFinite(v) ? v : null;
   let s = String(v).trim();
-  const negative = /^\(.*\)$/.test(s) || /-\s*$/.test(s);
-  s = s.replace(/[₱$,\s()]|PHP|USD/gi, "").replace(/-$/, "");
-  if (s === "" || s === "-") return null;
+  const negative = /^\(.*\)$/.test(s) || /-\s*$/.test(s) || /^-/.test(s);
+  s = s.replace(/[₱$,\s()]|PHP|USD/gi, "").replace(/^-|-$/g, "");
+  if (s === "") return null;
   const n = Number(s);
   if (!isFinite(n)) return null;
   return negative ? -Math.abs(n) : n;
@@ -122,8 +133,8 @@ export function toNumber(v: unknown): number | null {
 
 function termsDays(terms: string | null): number | null {
   if (!terms) return null;
-  const m = terms.match(/(\d{1,3})/);
   if (/due on receipt|cod|cash/i.test(terms)) return 0;
+  const m = terms.match(/(\d{1,3})/);
   return m ? +m[1] : null;
 }
 
@@ -132,52 +143,58 @@ function addDays(isoDate: string, days: number): string {
   return iso(new Date(y, m - 1, d + days));
 }
 
-const TOTAL_ROW = /^(grand\s+)?total|^sub\s*total|^balance forward|^report total/i;
+// "CHP-CBN CHEVROLET BACOLOD" → code CHP-CBN; "HYP-HAM PC HYUNDAI …" → code "HYP-HAM PC";
+// "CHP-ALA - NEW CHEVROLET ALABANG" → code CHP-ALA. Names without a code are left alone.
+export function splitCustomer(raw: string): { code: string | null; name: string } {
+  // "KGM - KLP KGM LAS PINAS" → "KGM-KLP KGM LAS PINAS"
+  const s = raw.replace(/\s+/g, " ").trim().replace(/^([A-Za-z0-9]+) - ([A-Za-z0-9]+)\b/, "$1-$2");
+  const m = s.match(/^([A-Za-z0-9]+(?:-[A-Za-z0-9]+)+|[A-Z0-9]{2,8})((?:\s+PC)?)\s+-?\s*(.+)$/);
+  if (!m) return { code: null, name: s };
+  return { code: (m[1] + (m[2] ? " PC" : "")).toUpperCase(), name: m[3].trim() };
+}
 
-export function parseWorkbook(data: ArrayBuffer, fileName = ""): ParseResult {
-  const wb = XLSX.read(data, { type: "array", cellDates: true, raw: fileName.toLowerCase().endsWith(".csv") ? false : undefined });
+export function brandForCode(code: string | null): string {
+  if (!code) return "Other";
+  if (/^(HYP|HVP|HMC)/i.test(code)) return "Hyundai";
+  if (/^CHP/i.test(code)) return "Chevrolet";
+  if (/^KGM/i.test(code)) return "KGM";
+  return "Other";
+}
 
-  // 1. Pick the sheet + header row with the best column match (prefer detail sheets).
-  let best: { sheet: string; rowIdx: number; map: Partial<Record<Field, number>>; points: number; rows: unknown[][] } | null = null;
-  for (const name of wb.SheetNames) {
-    const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, defval: null, blankrows: false });
-    const bonus = /detail|invoice|open/i.test(name) ? 1 : /summary|pivot|chart|dashboard/i.test(name) ? -2 : 0;
-    for (let r = 0; r < Math.min(rows.length, 30); r++) {
-      const { map, points } = mapHeaders(rows[r] ?? []);
-      if (!REQUIRED.every((f) => map[f] !== undefined)) continue;
-      if (map.balance === undefined && map.amount === undefined) continue;
-      const total = points + bonus;
-      if (!best || total > best.points) best = { sheet: name, rowIdx: r, map, points: total, rows };
+const TOTAL_ROW = /^(grand\s+)?total\b|^sub\s*total|^balance forward|^report total/i;
+
+function findAsOf(rows: unknown[][]): string | null {
+  for (let r = 0; r < Math.min(rows.length, 10); r++) {
+    for (const cell of rows[r] ?? []) {
+      const m = String(cell ?? "").match(/as\s+of\s+([A-Za-z]+\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[A-Za-z]+\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})/i);
+      if (m) return toISODate(m[1].replace(".", ""));
     }
   }
+  return null;
+}
 
-  if (!best) {
-    throw new Error(
-      "Couldn't find the invoice table in this file. It needs columns for invoice/document number, customer, and an amount or open balance."
-    );
-  }
-
-  const { rows, map, rowIdx, sheet } = best;
+function parseSheet(name: string, rows: unknown[][], rowIdx: number, map: Partial<Record<Field, number>>, points: number): ParseResult {
   const headers = rows[rowIdx] ?? [];
   const mapping: ParseResult["mapping"] = {};
   (Object.keys(map) as Field[]).forEach((f) => (mapping[f] = String(headers[map[f]!] ?? "")));
+  const asOf = findAsOf(rows);
 
   const warnings: string[] = [];
+  if (!asOf) warnings.push("No \"As of\" date found in the report heading — the reporting month you pick is used as the as-of date.");
   if (map.due_date === undefined) {
     warnings.push(map.terms !== undefined
       ? "No due date column — due dates were worked out from invoice date + terms."
-      : "No due date column — invoice date is used as the due date, so aging may look older than it is.");
+      : "No due date column — invoice date is used as the due date.");
   }
-  if (map.balance === undefined) warnings.push("No open-balance column — the full invoice amount is treated as unpaid.");
+  if (map.balance === undefined) warnings.push("No open-balance column — the full amount is treated as unpaid.");
   if (map.amount === undefined) warnings.push("No original amount column — amount is set equal to the open balance.");
-  if (map.invoice_date === undefined) warnings.push("No invoice date column — the due date is used as the invoice date.");
 
-  // 2. Read the data rows.
   const cell = (r: unknown[], f: Field) => (map[f] === undefined ? null : r[map[f]!]);
+  const text = (r: unknown[], f: Field) => { const v = cell(r, f); const s = v == null ? "" : String(v).trim(); return s && s !== "-" && s !== "0" ? s : null; };
   const invoices: ParsedInvoice[] = [];
   const skipped: ParseResult["skipped"] = [];
   const seen = new Set<string>();
-  let lastCustomer = ""; // NetSuite groups rows under a customer heading; carry it down
+  let lastCustomer = "";
 
   for (let r = rowIdx + 1; r < rows.length; r++) {
     const row = rows[r] ?? [];
@@ -186,20 +203,22 @@ export function parseWorkbook(data: ArrayBuffer, fileName = ""): ParseResult {
     let customer = String(cell(row, "customer_name") ?? "").trim();
     const firstText = String(row.find((v) => v !== null && v !== "") ?? "");
 
-    if (!invNo && !customer) continue;                                   // blank row
+    if (!invNo && !customer) continue;
     if (TOTAL_ROW.test(firstText) || TOTAL_ROW.test(invNo) || TOTAL_ROW.test(customer)) continue;
 
     if (customer) lastCustomer = customer; else customer = lastCustomer;
-    if (!invNo) continue;                                                // customer group heading row
+    if (!invNo) continue; // customer heading row
     if (!customer) { skipped.push({ row: excelRow, reason: "no customer" }); continue; }
 
     const amountRaw = toNumber(cell(row, "amount"));
     const balanceRaw = toNumber(cell(row, "balance"));
     if (amountRaw === null && balanceRaw === null) { skipped.push({ row: excelRow, reason: "no amount" }); continue; }
+    // The report has an Open Balance column but this row's cell is blank → nothing is open (e.g. cleared by hand).
+    if (map.balance !== undefined && balanceRaw === null) { skipped.push({ row: excelRow, reason: `${invNo} has no open balance` }); continue; }
     const balance = balanceRaw ?? amountRaw!;
     const amount = amountRaw ?? balance;
 
-    const terms = cell(row, "terms") ? String(cell(row, "terms")).trim() : null;
+    const terms = text(row, "terms");
     let invoiceDate = toISODate(cell(row, "invoice_date"));
     let dueDate = toISODate(cell(row, "due_date"));
     if (!dueDate && invoiceDate) {
@@ -209,42 +228,91 @@ export function parseWorkbook(data: ArrayBuffer, fileName = ""): ParseResult {
     if (!invoiceDate) invoiceDate = dueDate;
     if (!dueDate || !invoiceDate) { skipped.push({ row: excelRow, reason: "no usable date" }); continue; }
 
-    const key = `${invNo}|${customer.toLowerCase()}`;
-    if (seen.has(key)) { skipped.push({ row: excelRow, reason: `duplicate of invoice ${invNo}` }); continue; }
+    const { code, name } = splitCustomer(customer);
+    const explicitCode = text(row, "customer_code");
+    const key = `${invNo}|${(explicitCode || code || name).toLowerCase()}`;
+    if (seen.has(key)) { skipped.push({ row: excelRow, reason: `duplicate of ${invNo}` }); continue; }
     seen.add(key);
 
-    const code = cell(row, "customer_code");
     invoices.push({
       row: excelRow,
       invoice_number: invNo,
-      customer_name: customer,
-      customer_code: code ? String(code).trim() : null,
+      customer_name: name,
+      customer_code: explicitCode || code,
+      transaction_type: text(row, "transaction_type"),
       invoice_date: invoiceDate,
       due_date: dueDate,
       amount: Math.round(amount * 100) / 100,
       balance: Math.round(balance * 100) / 100,
       terms,
+      remarks: text(row, "remarks"),
+      memo: text(row, "memo"),
     });
   }
 
-  if (invoices.length === 0) warnings.push("No invoice rows were found under the header row.");
+  if (invoices.length === 0) warnings.push("No rows were found under the header row.");
+  const custKeys = new Set(invoices.map((i) => (i.customer_code || i.customer_name).toLowerCase()));
 
   return {
-    sheetName: sheet,
+    sheetName: name,
     headerRow: rowIdx + 1,
+    asOf,
     mapping,
     invoices,
     skipped,
     warnings,
     totals: {
       amount: invoices.reduce((s, i) => s + i.amount, 0),
-      balance: invoices.reduce((s, i) => s + i.balance, 0),
-      customers: new Set(invoices.map((i) => i.customer_name.toLowerCase())).size,
+      balance: Math.round(invoices.reduce((s, i) => s + i.balance, 0) * 100) / 100,
+      receivable: Math.round(invoices.filter((i) => i.balance > 0).reduce((s, i) => s + i.balance, 0) * 100) / 100,
+      customers: custKeys.size,
     },
+    score: points,
   };
 }
 
-// Customer code for customers that don't have one in the file: "C-ACME-CORP".
+function bestHeader(rows: unknown[][]) {
+  let best: { rowIdx: number; map: Partial<Record<Field, number>>; points: number } | null = null;
+  for (let r = 0; r < Math.min(rows.length, 30); r++) {
+    const { map, points } = mapHeaders(rows[r] ?? []);
+    if (!REQUIRED.every((f) => map[f] !== undefined)) continue;
+    if (map.balance === undefined && map.amount === undefined) continue;
+    if (!best || points > best.points) best = { rowIdx: r, map, points };
+  }
+  return best;
+}
+
+// Every sheet that looks like an aging detail report, in workbook order.
+export function parseWorkbookAll(data: ArrayBuffer): ParseResult[] {
+  const wb = XLSX.read(data, { type: "array", cellDates: true });
+  const results: ParseResult[] = [];
+  for (const name of wb.SheetNames) {
+    if (/summary|pivot|chart|dashboard|dash board|control|processing|calc|analysis|risk|top 5|performance/i.test(name)) continue;
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, defval: null, blankrows: false });
+    const h = bestHeader(rows);
+    if (!h) continue;
+    const res = parseSheet(name, rows, h.rowIdx, h.map, h.points);
+    if (res.invoices.length > 0) results.push(res);
+  }
+  if (results.length === 0) {
+    throw new Error("Couldn't find an aging table in this file. It needs columns for document number, customer, and an amount or open balance.");
+  }
+  return results;
+}
+
+// Single best sheet (kept for callers that only want one).
+export function parseWorkbook(data: ArrayBuffer): ParseResult {
+  return parseWorkbookAll(data).sort((a, b) => b.invoices.length - a.invoices.length)[0];
+}
+
+// Reporting month/year from an As-of date or a sheet name like "MARCH 2026".
+export function periodOf(r: ParseResult): { month: string; year: number } | null {
+  const src = r.asOf ? new Date(r.asOf + "T00:00:00") : null;
+  if (src) return { month: MONTHS[src.getMonth()].replace(/^./, (c) => c.toUpperCase()), year: src.getFullYear() };
+  const m = r.sheetName.toLowerCase().match(new RegExp(`(${MONTHS.join("|")})\\s*(\\d{4})`));
+  return m ? { month: m[1].replace(/^./, (c) => c.toUpperCase()), year: +m[2] } : null;
+}
+
 export function makeCustomerCode(name: string): string {
   const slug = name.toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24);
   return `C-${slug || "CUSTOMER"}`;

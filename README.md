@@ -29,6 +29,14 @@ Customer 360 (Overview, Open Items, AR Aging, Collection History); 11 collection
 person, customer response and next follow-up, each follow-up kept as its own history record; AR page with
 aging filters, totals and CSV; clickable search. Lists read more than 1,000 rows via `lib/fetch-all.ts`.
 
+**Stage 4 — Reports, SOA and monthly schedule:** Uploads reads every monthly tab of a workbook (e.g. JANUARY 2026 …
+NOVEMBER 2026), takes each report's "As of" date, Transaction Type, Remarks and Memo, splits "CODE NAME" into code and
+name, and flags copies (same As-of date). Aging is measured as of each report's As-of date (Current, 1–30, 31–60, 61–90,
+91–120, Over 120, Credits). Reports: AR Aging Summary per customer with grand total (optional brand subtotals), Monthly
+AR Schedule (customer × month) and AR Aging Detail — each exports to Excel and prints to PDF. Statement of Account page:
+company header, open items as of the cutoff, amount due, aging box, print/save as PDF, and email drafts from the three
+templates (copy or open in your email app) with SOA history. Dashboard: Monthly AR Aging Schedule chart and table.
+
 **Scaffolded / needs your finishing touches:**
 - Monthly Collection Trend chart — placeholder series; wire it to a real aggregate query
   grouping `collections.actual_payment_date` by month (query pattern is commented in
@@ -67,6 +75,7 @@ aging filters, totals and CSV; clickable search. Lists read more than 1,000 rows
    Then run `supabase/stage2_import.sql` (Excel import support: latest-upload view + cascade delete).
    Then run `supabase/stage3_collections.sql` (collection amounts, Partial status, audit on collections).
    Then run `supabase/phase1_foundation.sql` (Customer Master fields, 11 collection statuses, summary views).
+   Then run `supabase/stage4_reports_soa.sql` (as-of aging, transaction type, code/name split, monthly views, SOA history).
 4. Create the auto-profile trigger so every new auth user gets a `profiles` row:
 
 ```sql

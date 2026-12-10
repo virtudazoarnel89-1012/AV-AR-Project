@@ -1,81 +1,147 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { DEFAULT_SOA_NOTE } from "@/lib/soa-templates";
+import { Field, Notice } from "@/components/ui";
+
+const TABS = [
+  { key: "profile", label: "My profile" },
+  { key: "company", label: "Company & SOA" },
+  { key: "users", label: "Users & roles" },
+  { key: "backup", label: "Backup" },
+] as const;
+const ROLES = [
+  { key: "admin", label: "Admin", sub: "Everything, including users and company settings" },
+  { key: "ar_specialist", label: "AR Specialist", sub: "Imports, customers, invoices, all collections" },
+  { key: "collector", label: "Collector", sub: "Views everything; edits own follow-ups" },
+  { key: "viewer", label: "Viewer", sub: "Read only" },
+];
 
 export default function SettingsPage() {
   const supabase = createClient();
-  const [tab, setTab] = useState("users");
+  const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("profile");
   const [users, setUsers] = useState<any[]>([]);
+  const [me, setMe] = useState<any>(null);
   const [company, setCompany] = useState<any>(null);
+  const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
-  useEffect(() => {
-    supabase.from("profiles").select("*").then(({ data }) => setUsers(data ?? []));
-    supabase.from("company_settings").select("*").single().then(({ data }) => setCompany(data));
-  }, []);
+  const load = useCallback(async () => {
+    const { data: { user } } = await supabase.auth.getUser();
+    const [{ data: profs }, { data: co }] = await Promise.all([
+      supabase.from("profiles").select("*").order("full_name"),
+      supabase.from("company_settings").select("*").maybeSingle(),
+    ]);
+    setUsers(profs ?? []);
+    setMe((profs ?? []).find((p: any) => p.id === user?.id) ?? null);
+    setCompany(co ?? { id: 1 });
+  }, [supabase]);
 
-  async function saveCompany() {
-    await supabase.from("company_settings").update(company).eq("id", 1);
-    alert("Saved.");
+  useEffect(() => { load(); }, [load]);
+  const isAdmin = me?.role === "admin";
+
+  async function saveProfile() {
+    const name = (me?.full_name ?? "").trim();
+    if (!name) { setMessage({ kind: "error", text: "Enter your name." }); return; }
+    const { error } = await supabase.from("profiles").update({ full_name: name }).eq("id", me.id);
+    setMessage(error ? { kind: "error", text: error.message } : { kind: "ok", text: "Profile saved. Your name appears as \"Prepared by\" on SOAs and in emails." });
+    load();
   }
 
+  async function saveCompany() {
+    const { id, ...rest } = company;
+    const { error } = await supabase.from("company_settings").update({
+      company_name: rest.company_name?.trim() || null, address: rest.address?.trim() || null, contact_email: rest.contact_email?.trim() || null,
+      phone: rest.phone?.trim() || null, tin: rest.tin?.trim() || null, soa_note: rest.soa_note?.trim() || null, currency: rest.currency || "PHP",
+    }).eq("id", id ?? 1);
+    setMessage(error
+      ? { kind: "error", text: error.message.includes("row-level security") ? "Only admins can change company settings." : error.message }
+      : { kind: "ok", text: "Company details saved. They appear on every SOA and report." });
+  }
+
+  async function setRole(id: string, role: string) {
+    if (id === me?.id && role !== "admin" && !confirm("Remove your own admin access? You won't be able to change it back.")) return;
+    const { error } = await supabase.from("profiles").update({ role }).eq("id", id);
+    setMessage(error ? { kind: "error", text: error.message.includes("row-level security") ? "Only admins can change roles." : error.message } : { kind: "ok", text: "Role updated." });
+    load();
+  }
+
+  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setCompany({ ...company, [k]: e.target.value });
+
   return (
-    <div>
-      <div className="flex gap-1.5 mb-4 flex-wrap">
-        {["users", "company", "currency", "backup"].map((k) => (
-          <button key={k} onClick={() => setTab(k)} className={`px-3.5 py-2 rounded-lg text-xs font-semibold border capitalize ${tab === k ? "bg-navy-900 text-white" : "bg-white border-slate-200"}`}>{k}</button>
+    <div className="flex flex-col gap-4 max-w-3xl">
+      <div className="flex gap-1.5 flex-wrap">
+        {TABS.map((t) => (
+          <button key={t.key} onClick={() => setTab(t.key)} className="px-3.5 py-2 rounded-lg text-xs font-semibold border"
+            style={tab === t.key ? { background: "var(--accent)", color: "var(--accent-ink)", borderColor: "var(--accent)" } : { borderColor: "var(--line)", color: "var(--sub)" }}>
+            {t.label}
+          </button>
         ))}
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl p-4">
-        {tab === "users" && (
-          <div>
-            <div className="font-bold mb-3">Manage Users</div>
-            {users.map((u) => (
-              <div key={u.id} className="flex justify-between py-2.5 border-b border-slate-100 last:border-0">
-                <div>
-                  <div className="font-semibold text-sm">{u.full_name}</div>
-                  <div className="text-xs text-slate-400">{u.email}</div>
-                </div>
-                <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 h-fit capitalize">{u.role}</span>
-              </div>
-            ))}
-            <div className="text-xs text-slate-400 mt-3">
-              To invite new users, add them via Supabase Auth (email invite) — they'll get a `profiles` row automatically if you add a
-              `handle_new_user` trigger on `auth.users` (see README).
-            </div>
-          </div>
-        )}
-        {tab === "company" && company && (
-          <div className="flex flex-col gap-2.5 max-w-sm">
-            <div className="font-bold mb-1">Company Information</div>
-            <input className="border rounded-lg px-3 py-2 text-sm" value={company.company_name ?? ""} onChange={(e) => setCompany({ ...company, company_name: e.target.value })} />
-            <input className="border rounded-lg px-3 py-2 text-sm" value={company.address ?? ""} onChange={(e) => setCompany({ ...company, address: e.target.value })} />
-            <input className="border rounded-lg px-3 py-2 text-sm" value={company.contact_email ?? ""} onChange={(e) => setCompany({ ...company, contact_email: e.target.value })} />
-            <button onClick={saveCompany} className="bg-emerald-600 text-white text-sm font-semibold rounded-lg py-2 mt-1">Save</button>
-          </div>
-        )}
-        {tab === "currency" && company && (
-          <div className="max-w-xs">
-            <div className="font-bold mb-2.5">Currency</div>
-            <select className="border rounded-lg px-3 py-2 text-sm w-full" value={company.currency} onChange={(e) => setCompany({ ...company, currency: e.target.value })}>
-              <option value="PHP">PHP — Philippine Peso</option>
-              <option value="USD">USD — US Dollar</option>
-              <option value="SGD">SGD — Singapore Dollar</option>
+      <Notice message={message} onClose={() => setMessage(null)} />
+
+      {tab === "profile" && me && (
+        <div className="card p-4 flex flex-col gap-3">
+          <Field label="Your name" hint="Shown as “Prepared by” on SOAs and as the sender name in email drafts">
+            <input className="input" value={me.full_name ?? ""} onChange={(e) => setMe({ ...me, full_name: e.target.value })} />
+          </Field>
+          <Field label="Email"><input className="input" value={me.email} disabled /></Field>
+          <Field label="Role"><input className="input capitalize" value={me.role.replace("_", " ")} disabled /></Field>
+          <button onClick={saveProfile} className="btn-accent w-fit">Save profile</button>
+        </div>
+      )}
+
+      {tab === "company" && company && (
+        <div className="card p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="md:col-span-2"><Field label="Company name (SOA and report header)"><input className="input" value={company.company_name === "Your Company" ? "" : company.company_name ?? ""} placeholder="e.g. HARIPHIL ASIA RESOURCES, INC." onChange={set("company_name")} disabled={!isAdmin} /></Field></div>
+          <div className="md:col-span-2"><Field label="Address"><input className="input" value={company.address ?? ""} onChange={set("address")} disabled={!isAdmin} /></Field></div>
+          <Field label="Phone"><input className="input" value={company.phone ?? ""} onChange={set("phone")} disabled={!isAdmin} /></Field>
+          <Field label="AR contact email"><input className="input" value={company.contact_email ?? ""} onChange={set("contact_email")} disabled={!isAdmin} /></Field>
+          <Field label="TIN"><input className="input" value={company.tin ?? ""} onChange={set("tin")} disabled={!isAdmin} /></Field>
+          <Field label="Currency">
+            <select className="input" value={company.currency ?? "PHP"} onChange={set("currency")} disabled={!isAdmin}>
+              <option value="PHP">PHP — Philippine Peso</option><option value="USD">USD — US Dollar</option>
             </select>
-            <button onClick={saveCompany} className="bg-emerald-600 text-white text-sm font-semibold rounded-lg py-2 mt-2.5 w-full">Save</button>
+          </Field>
+          <div className="md:col-span-2">
+            <Field label="Note printed at the bottom of every SOA" hint="Leave blank to use the standard note">
+              <textarea className="input min-h-[90px]" placeholder={DEFAULT_SOA_NOTE} value={company.soa_note ?? ""} onChange={set("soa_note")} disabled={!isAdmin} />
+            </Field>
           </div>
-        )}
-        {tab === "backup" && (
-          <div>
-            <div className="font-bold mb-2.5">Backup & Restore</div>
-            <div className="text-xs text-slate-400 mb-3">
-              Supabase Postgres is backed up automatically (daily on paid tiers, point-in-time recovery on Pro+).
-              For manual exports, use `pg_dump` via the Supabase CLI — see README.
+          {isAdmin ? <button onClick={saveCompany} className="btn-accent w-fit">Save company details</button>
+            : <div className="text-xs" style={{ color: "var(--faint)" }}>Only admins can change company details.</div>}
+        </div>
+      )}
+
+      {tab === "users" && (
+        <div className="card p-4">
+          {users.map((u) => (
+            <div key={u.id} className="flex flex-wrap justify-between gap-2 py-2.5 border-b last:border-0" style={{ borderColor: "var(--line)" }}>
+              <div>
+                <div className="font-semibold text-sm">{u.full_name}{u.id === me?.id ? " (you)" : ""}</div>
+                <div className="text-xs" style={{ color: "var(--faint)" }}>{u.email}</div>
+              </div>
+              {isAdmin ? (
+                <select className="input w-auto" value={u.role} onChange={(e) => setRole(u.id, e.target.value)}>
+                  {ROLES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
+                </select>
+              ) : <span className="text-xs font-semibold capitalize">{u.role.replace("_", " ")}</span>}
             </div>
+          ))}
+          <div className="text-xs mt-3 space-y-1" style={{ color: "var(--faint)" }}>
+            {ROLES.map((r) => <div key={r.key}><b>{r.label}:</b> {r.sub}</div>)}
+            <div className="pt-1">To add a user: Supabase → Authentication → Users → Add user. They start as Collector; change their role here.</div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {tab === "backup" && (
+        <div className="card p-4 text-sm" style={{ color: "var(--sub)" }}>
+          Your original NetSuite files are kept in storage — download any of them from Uploads. The Excel buttons on Reports export the aging summary, monthly schedule and detail at any time.
+          Supabase's free plan doesn't include automatic database backups; the Pro plan adds daily backups.
+        </div>
+      )}
     </div>
   );
 }

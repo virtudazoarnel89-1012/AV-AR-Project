@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Upload, Users, FileText, PhoneCall, BarChart3,
-  Search, Settings, Menu, X,
+  Search, Settings, Menu, X, ScrollText,
 } from "lucide-react";
 
 // Grouped like the blueprint. Later phases add SOA, Deposits, CWT, Reconciliation, AP Offsets here.
@@ -23,6 +23,7 @@ export const NAV_GROUPS = [
     title: "Collections",
     items: [
       { href: "/dashboard/collections", label: "Collection Monitoring", icon: PhoneCall },
+      { href: "/dashboard/soa", label: "Statement of Account", icon: ScrollText },
     ],
   },
   {
@@ -79,14 +80,14 @@ export default function Sidebar() {
 
   return (
     <>
-      <aside className="hidden md:flex md:flex-col fixed top-0 left-0 h-screen w-[230px] p-3.5 z-40 border-r border-white/5 overflow-y-auto" style={{ background: "var(--sidebar)" }}>
+      <aside className="no-print hidden md:flex md:flex-col fixed top-0 left-0 h-screen w-[230px] p-3.5 z-40 border-r border-white/5 overflow-y-auto" style={{ background: "var(--sidebar)" }}>
         <NavLinks pathname={pathname} />
       </aside>
 
       <button
         onClick={() => setOpen(true)}
         aria-label="Open menu"
-        className="md:hidden fixed top-2.5 left-3 z-30 w-10 h-10 rounded-lg text-white flex items-center justify-center shadow"
+        className="no-print md:hidden fixed top-2.5 left-3 z-30 w-10 h-10 rounded-lg text-white flex items-center justify-center shadow"
         style={{ background: "var(--sidebar)" }}
       >
         <Menu size={18} />

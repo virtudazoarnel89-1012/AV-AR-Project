@@ -11,7 +11,8 @@ const TITLES: [string, string, string][] = [
   ["/dashboard/ar", "Accounts Receivable", "Open items from the latest NetSuite aging upload"],
   ["/dashboard/uploads", "Uploads", "Import NetSuite A/R aging files"],
   ["/dashboard/collections", "Collection Monitoring", "Follow-ups, promises and payments"],
-  ["/dashboard/reports", "Reports", "Export AR and collection reports"],
+  ["/dashboard/soa", "Statement of Account", "Prepare, print and email customer SOAs"],
+  ["/dashboard/reports", "Reports", "AR aging summary, monthly schedule and detail"],
   ["/dashboard/search", "Search", "Find customers and invoices"],
   ["/dashboard/settings", "Settings", "Users, company and preferences"],
   ["/dashboard", "Dashboard", "Overview of your accounts receivable"],
@@ -44,7 +45,7 @@ export default function Topbar({ userEmail, userName, role }: { userEmail: strin
   const initials = display ? display.replace(/@.*/, "").split(/[\s._]+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase() : "??";
 
   return (
-    <div className="flex items-center gap-3 pl-16 pr-4 md:px-6 py-3.5 sticky top-0 z-20 border-b" style={{ background: "var(--bg)", borderColor: "var(--line)" }}>
+    <div className="no-print flex items-center gap-3 pl-16 pr-4 md:px-6 py-3.5 sticky top-0 z-20 border-b" style={{ background: "var(--bg)", borderColor: "var(--line)" }}>
       <div className="min-w-0">
         <h1 className="font-display text-xl md:text-2xl font-bold leading-tight truncate">{title}</h1>
         <p className="text-xs truncate" style={{ color: "var(--sub)" }}>{subtitle}</p>
