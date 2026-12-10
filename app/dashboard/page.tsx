@@ -1,3 +1,4 @@
+import AiSummary from "@/components/AiSummary";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/fetch-all";
@@ -56,5 +57,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
   );
 
   const options = groups.map((g) => ({ id: g.key, asOf: g.asOf, label: g.label, note: unit === "All" && g.units.length < 2 ? `${g.units[0]} only` : "" }));
-  return <ArDashboard model={model} options={options} selectedId={selected.key} unitTitle={unitTitle(unit)} />;
+  return (
+    <>
+      <ArDashboard model={model} options={options} selectedId={selected.key} unitTitle={unitTitle(unit)} />
+      <AiSummary uploadIds={selected.ids} label={`${selected.label} · ${unitTitle(unit)}`} />
+    </>
+  );
 }

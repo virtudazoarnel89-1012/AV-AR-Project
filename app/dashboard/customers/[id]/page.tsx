@@ -12,7 +12,7 @@ import { unitLabel } from "@/lib/business-unit";
 import { Badge, Stat, Notice } from "@/components/ui";
 import { ArrowLeft, Pencil, PhoneCall, Download, Mail, Phone, MapPin, User, Building2, ScrollText } from "lucide-react";
 
-const TABS = ["Overview", "Open Items", "AR Aging", "Collection History"] as const;
+const TABS = ["Overview", "Open Items", "AR Aging", "Collection History", "Payments", "Treasury & Docs"] as const;
 type Tab = (typeof TABS)[number];
 
 const BUCKETS = [
@@ -34,6 +34,8 @@ export default function Customer360() {
   const [editing, setEditing] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [ledger, setLedger] = useState<any[]>([]);
+  const [treasury, setTreasury] = useState<{ deposits: any[]; cwt: any[]; offsets: any[]; recons: any[]; docs: any[] }>({ deposits: [], cwt: [], offsets: [], recons: [], docs: [] });
 
   const load = useCallback(async () => {
     const [c, s, inv, col, profs] = await Promise.all([
@@ -45,6 +47,15 @@ export default function Customer360() {
     ]);
     if (!c.data) { setNotFound(true); return; }
     supabase.from("ar_customer_unit_summary").select("business_unit, net_balance, overdue, open_items").eq("customer_id", id).then(({ data }) => setUnitTotals(data ?? []));
+    const byU = (q: any): any => (unit === "All" ? q : q.eq("business_unit", unit));
+    byU(supabase.from("payments").select("*").eq("customer_id", id)).order("payment_date", { ascending: false }).limit(300).then(({ data }: any) => setLedger(data ?? []));
+    Promise.all([
+      byU(supabase.from("customer_deposits").select("*").eq("customer_id", id)).order("deposit_date", { ascending: false }),
+      byU(supabase.from("cwt_certificates").select("*").eq("customer_id", id)).order("created_at", { ascending: false }),
+      byU(supabase.from("ap_offsets").select("*").eq("customer_id", id)).order("offset_date", { ascending: false }),
+      supabase.from("reconciliations").select("id, as_of_date, difference, status, business_unit, created_at").eq("customer_id", id).order("created_at", { ascending: false }).limit(5),
+      supabase.from("customer_documents").select("id, title, doc_type, created_at").eq("customer_id", id).order("created_at", { ascending: false }).limit(10),
+    ]).then(([d, c, o, rc, dc]: any[]) => setTreasury({ deposits: d.data ?? [], cwt: c.data ?? [], offsets: o.data ?? [], recons: rc.data ?? [], docs: dc.data ?? [] }));
     setCustomer(c.data);
     setSummary(s.data);
     setItems(inv);
@@ -98,6 +109,7 @@ export default function Customer360() {
         <div className="flex gap-2 flex-wrap">
           <Link href={`/dashboard/collections?new=1&customer=${customer.id}`} className="btn-accent"><PhoneCall size={14} /> Log follow-up</Link>
           <Link href={`/dashboard/soa?customer=${customer.id}`} className="btn-ghost"><ScrollText size={14} /> SOA</Link>
+          <Link href={`/dashboard/reconciliation?customer=${customer.id}`} className="btn-ghost">Reconcile</Link>
           <button onClick={() => setEditing(true)} className="btn-ghost"><Pencil size={14} /> Edit</button>
         </div>
       </div>
@@ -249,6 +261,44 @@ export default function Customer360() {
                 {Number(h.amount_paid) > 0 && <span className="text-emerald-700">Paid {peso(h.amount_paid)} on {fmtDate(h.actual_payment_date)}{h.payment_reference ? ` · ${h.payment_reference}` : ""}</span>}
                 {h.next_follow_up_date && <span>Next follow-up: {fmtDate(h.next_follow_up_date)}</span>}
               </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === "Payments" && (
+        <div className="card overflow-auto">
+          <table className="w-full min-w-[700px] text-sm">
+            <thead><tr className="text-xs border-b" style={{ color: "var(--sub)", borderColor: "var(--line)" }}>
+              <th className="text-left p-3">Date</th><th className="text-left p-3">Type</th><th className="text-left p-3">Reference</th><th className="text-left p-3">Applied to</th><th className="text-right p-3">Amount</th>{unit === "All" && <th className="text-left p-3">Unit</th>}
+            </tr></thead>
+            <tbody>
+              {!ledger.length && <tr><td colSpan={6} className="p-6 text-center text-sm" style={{ color: "var(--faint)" }}>No payments in the ledger yet. <Link href="/dashboard/payments" className="underline">Import NetSuite payments</Link>.</td></tr>}
+              {ledger.map((p) => (
+                <tr key={p.id} className="border-b last:border-0" style={{ borderColor: "var(--line)" }}>
+                  <td className="p-3">{fmtDate(p.payment_date)}</td><td className="p-3 text-xs">{p.transaction_type ?? "—"}</td><td className="p-3">{p.reference ?? "—"}</td>
+                  <td className="p-3">{p.applied_to ?? "—"}</td><td className="p-3 text-right font-semibold">{peso(p.amount)}</td>{unit === "All" && <td className="p-3 text-xs">{p.business_unit === "Vehicle" ? "CBU" : "Parts"}</td>}
+                </tr>
+              ))}
+            </tbody>
+            {ledger.length > 0 && <tfoot><tr className="font-bold border-t" style={{ borderColor: "var(--line)" }}><td className="p-3" colSpan={4}>Total ({ledger.length} lines{ledger.length >= 300 ? ", latest 300" : ""})</td><td className="p-3 text-right">{peso(ledger.reduce((s, p) => s + Number(p.amount), 0))}</td>{unit === "All" && <td />}</tr></tfoot>}
+          </table>
+        </div>
+      )}
+
+      {tab === "Treasury & Docs" && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {([
+            ["Customer deposits", "/dashboard/deposits", treasury.deposits.map((d) => `${fmtDate(d.deposit_date)} · ${d.reference ?? ""} · ${peso(d.amount)} (unapplied ${peso(Math.max(Number(d.amount) - Number(d.applied_amount), 0))}) · ${d.status}`)],
+            ["CWT / BIR 2307", "/dashboard/cwt", treasury.cwt.map((c) => `${c.quarter ?? ""} · ${c.invoice_number ?? ""} · CWT ${peso(c.amount)} · ${c.status}`)],
+            ["AP offsets", "/dashboard/offsets", treasury.offsets.map((o) => `${fmtDate(o.offset_date)} · AP ${o.ap_reference ?? ""} ↔ AR ${o.ar_reference ?? ""} · ${peso(o.amount)} · ${o.status}`)],
+            ["Reconciliations", `/dashboard/reconciliation?customer=${customer.id}`, treasury.recons.map((r) => `As of ${fmtDate(r.as_of_date)} · difference ${peso(r.difference)} · ${r.status}`)],
+            ["Documents", `/dashboard/documents?customer=${customer.id}`, treasury.docs.map((d) => `${d.doc_type} · ${d.title}`)],
+          ] as [string, string, string[]][]).map(([title, href, lines]) => (
+            <div key={title} className="card p-4">
+              <div className="flex justify-between items-center mb-2"><div className="font-semibold text-sm">{title}</div><Link href={href} className="text-xs underline">Open</Link></div>
+              {!lines.length ? <div className="text-xs" style={{ color: "var(--faint)" }}>None recorded.</div>
+                : lines.map((l, i) => <div key={i} className="text-xs py-1 border-b last:border-0" style={{ borderColor: "var(--line)" }}>{l}</div>)}
             </div>
           ))}
         </div>

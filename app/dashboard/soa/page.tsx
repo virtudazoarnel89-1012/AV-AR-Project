@@ -6,7 +6,8 @@ import { createClient } from "@/lib/supabase/client";
 import { fetchAll, peso, fmtDate, todayISO } from "@/lib/fetch-all";
 import { SOA_TEMPLATES, fillTemplate, DEFAULT_SOA_NOTE } from "@/lib/soa-templates";
 import { Field, Notice } from "@/components/ui";
-import { Printer, Mail, Copy, Check, History, AlertTriangle } from "lucide-react";
+import { Printer, Mail, Copy, Check, History, AlertTriangle, FileSpreadsheet, Download, Send } from "lucide-react";
+import * as XLSX from "xlsx";
 import { useUnit } from "@/lib/use-unit";
 import { monthGroups, unitLabel, unitTitle, type MonthGroup } from "@/lib/business-unit";
 
@@ -140,6 +141,57 @@ export default function SOAPage() {
     q.set("body", email.body);
     log("Email opened", true);
     window.location.href = `mailto:${encodeURIComponent(email.to).replace(/%40/g, "@").replace(/%2C/g, ",")}?${q.toString().replace(/\+/g, "%20")}`;
+  }
+
+  // ---- Phase 4: email sending ----
+  // The SOA as an Excel workbook (also used as the .eml attachment)
+  function soaWorkbook() {
+    const aoa: any[][] = [
+      [companyName || "Company"], [company?.address ?? ""], [company?.tin ? `TIN: ${company.tin}` : ""], [],
+      ["STATEMENT OF ACCOUNT"], [`Bill to: ${customerName}`], [`Account: ${customer?.name ?? ""}`], [`Customer code: ${customer?.customer_code ?? ""}`],
+      [`Business unit: ${unitTitle(unit)}`], [`Cutoff: As of ${fmtDate(cutoff)}`], [],
+      [...(unit === "All" ? ["Unit"] : []), "Date", "Type", "Document No.", "Due Date", "Days", "Original Amount", "Balance"],
+      ...items.map((i) => [...(unit === "All" ? [i.business_unit === "Vehicle" ? "CBU" : "Parts"] : []), i.invoice_date, i.transaction_type ?? "Invoice", i.invoice_number, i.due_date,
+        n(i.balance) > 0 && i.days_outstanding > 0 ? i.days_outstanding : "", n(i.amount), n(i.balance)]),
+      [], ["Total open charges", totals.charges], ["Less: unapplied payments / credits", totals.credits], ["AMOUNT DUE", totals.net], [],
+      ["Aging of open charges"], [...BUCKETS.map((b) => b.label), "Total"], [...BUCKETS.map((b) => totals.aging[b.key]), totals.charges],
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws["!cols"] = [{ wch: 14 }, { wch: 16 }, { wch: 18 }, { wch: 14 }, { wch: 8 }, { wch: 18 }, { wch: 18 }, { wch: 16 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "SOA");
+    return wb;
+  }
+  const soaFileName = () => `SOA ${unit === "All" ? "" : unit + " "}${customer?.customer_code ?? ""} ${cutoff}`.replace(/[^\w\- ]+/g, "");
+  function downloadSoaExcel() { XLSX.writeFile(soaWorkbook(), `${soaFileName()}.xlsx`); log("Excel SOA downloaded"); }
+
+  const b64 = (text: string) => btoa(unescape(encodeURIComponent(text))).replace(/.{76}/g, "$&\r\n");
+  // .eml draft with the Excel SOA attached — opens as an unsent draft in Outlook / Apple Mail / Thunderbird
+  function downloadEml() {
+    const xlsx = XLSX.write(soaWorkbook(), { type: "base64", bookType: "xlsx" }).replace(/.{76}/g, "$&\r\n");
+    const boundary = "----avar" + Date.now();
+    const enc = (t: string) => `=?UTF-8?B?${btoa(unescape(encodeURIComponent(t)))}?=`;
+    const eml = [
+      `To: ${email.to}`, ...(email.cc ? [`Cc: ${email.cc}`] : []), `Subject: ${enc(email.subject)}`, "X-Unsent: 1", "MIME-Version: 1.0",
+      `Content-Type: multipart/mixed; boundary="${boundary}"`, "", `--${boundary}`,
+      "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", b64(email.body), "", `--${boundary}`,
+      `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet; name="${soaFileName()}.xlsx"`,
+      "Content-Transfer-Encoding: base64", `Content-Disposition: attachment; filename="${soaFileName()}.xlsx"`, "", xlsx, "", `--${boundary}--`, "",
+    ].join("\r\n");
+    const url = URL.createObjectURL(new Blob([eml], { type: "message/rfc822" }));
+    const a = document.createElement("a"); a.href = url; a.download = `${soaFileName()}.eml`; a.click(); URL.revokeObjectURL(url);
+    log("Email draft (.eml) with SOA", true);
+  }
+  function openWebMail(kind: "gmail" | "outlook") {
+    const p = new URLSearchParams();
+    if (kind === "gmail") { p.set("view", "cm"); p.set("fs", "1"); p.set("to", email.to); if (email.cc) p.set("cc", email.cc); p.set("su", email.subject); p.set("body", email.body); }
+    else { p.set("to", email.to); if (email.cc) p.set("cc", email.cc); p.set("subject", email.subject); p.set("body", email.body); }
+    log(kind === "gmail" ? "Email opened (Gmail)" : "Email opened (Outlook web)", true);
+    window.open(kind === "gmail" ? `https://mail.google.com/mail/?${p}` : `https://outlook.office.com/mail/deeplink/compose?${p}`, "_blank", "noopener");
+  }
+  async function markSent() {
+    await log("Emailed — sent", true);
+    setMessage({ kind: "ok", text: `Logged as sent to ${email.to || "the customer"}. It shows in SOA history and the SOA Sending History report.` });
   }
 
   const missing = customer ? [!customer.registered_name && "corporate name (Bill to)", !customer.email && "email", !customer.address && "address", !customer.tin && "TIN"].filter(Boolean) : [];
@@ -288,11 +340,16 @@ export default function SOAPage() {
               <Field label="Subject"><input className="input" value={email.subject} onChange={(e) => setEmail({ ...email, subject: e.target.value })} /></Field>
               <Field label="Message"><textarea className="input min-h-[300px] leading-relaxed" value={email.body} onChange={(e) => setEmail({ ...email, body: e.target.value })} /></Field>
               <div className="text-[11px]" style={{ color: "var(--faint)" }}>
-                Attachment: save the SOA as PDF with <b>Print / Save as PDF</b> (file name SOA {customer.customer_code} {cutoff}.pdf), then attach it in your email.
+                <b>Best:</b> “Outlook draft with SOA” downloads an email that opens in Outlook with the Excel SOA already attached. For a PDF, use <b>Print / Save as PDF</b> and attach it yourself.
               </div>
-              <div className="flex gap-2">
-                <button onClick={openMail} disabled={!email.to} className="btn-accent flex-1" title={email.to ? "" : "Add the customer's email first"}><Mail size={14} /> Open in email app</button>
-                <button onClick={copyEmail} className="btn-ghost">{copied ? <Check size={14} /> : <Copy size={14} />} {copied ? "Copied" : "Copy"}</button>
+              <div className="grid grid-cols-2 gap-2">
+                <button onClick={downloadEml} disabled={!email.to || !items.length} className="btn-accent col-span-2" title={email.to ? "" : "Add the customer's email first"}><Download size={14} /> Outlook draft with SOA attached (.eml)</button>
+                <button onClick={openMail} disabled={!email.to} className="btn-ghost"><Mail size={14} /> Email app</button>
+                <button onClick={() => openWebMail("outlook")} disabled={!email.to} className="btn-ghost"><Mail size={14} /> Outlook web</button>
+                <button onClick={() => openWebMail("gmail")} disabled={!email.to} className="btn-ghost"><Mail size={14} /> Gmail</button>
+                <button onClick={downloadSoaExcel} disabled={!items.length} className="btn-ghost"><FileSpreadsheet size={14} /> Excel SOA</button>
+                <button onClick={copyEmail} className="btn-ghost">{copied ? <Check size={14} /> : <Copy size={14} />} {copied ? "Copied" : "Copy text"}</button>
+                <button onClick={markSent} disabled={!customer} className="btn-ghost"><Send size={14} /> Mark as sent</button>
               </div>
             </div>
 

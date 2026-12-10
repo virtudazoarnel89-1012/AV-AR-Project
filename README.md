@@ -232,3 +232,21 @@ Database: `supabase/stage6_business_units.sql` (already applied to the live proj
 - Due dates and aging still come from NetSuite; the terms here are for the SOA, credit-limit checks and reference.
 
 Database: `supabase/stage7_unit_defaults_terms.sql` (already applied to the live project).
+
+## All blueprint phases (stage 8)
+
+| Menu | What it does |
+|---|---|
+| **Collections → Payments** (Phase 2) | Import NetSuite payment / applied-transactions exports (Excel or CSV, any column order — the app matches headings and you can correct them). Re-importing the same lines is skipped. Shows whether each applied invoice is still open in the latest aging. Manual payments too. Excel export with a by-month sheet. |
+| **Statement of Account → email** (Phase 4) | “Outlook draft with SOA attached” downloads an .eml that opens in Outlook as an unsent draft with the Excel SOA attached. Also Email app, Outlook web, Gmail, Excel SOA, Copy, and **Mark as sent** (logged to SOA history). |
+| **Treasury → Customer Deposits** (Phase 5) | Advances received, applied amount, unapplied balance; status updates itself. |
+| **Treasury → CWT (BIR 2307)** (Phase 5) | CWT per quarter; amount = tax base × rate if left blank; Pending → Received → Filed. |
+| **Treasury → AP Offsets** (Phase 5) | Proposed → Approved → Posted, with AP and AR references. |
+| **Treasury → Reconciliation** (Phase 6) | Upload the customer's statement / AP ledger; matched by document number (INV-000123 = 123). Shows Matched, Amount differs, Only in our books, Only in customer's books, with likely reasons. Save to history, export Excel to send the customer. |
+| **Workspace → Documents** (Phase 8) | Private file store per customer (2307s, signed SOAs, deposit slips…). |
+| **Bell icon** | Broken promises, overdue follow-ups, follow-ups today, promises due in 7 days, pending 2307s, offsets to approve, unapplied deposits, open reconciliations. |
+| **Dashboard → AI briefing** | Needs `ANTHROPIC_API_KEY` in Vercel (optional `ANTHROPIC_MODEL`). Sends only customer codes, names and totals. |
+
+Customer 360 has new **Payments** and **Treasury & Docs** tabs and a **Reconcile** button. Every new page follows the Parts / CBU / All switch.
+
+Database: `supabase/stage8_all_phases.sql` (already applied to the live project). Who can change data: admins and AR specialists; collectors and viewers can view.

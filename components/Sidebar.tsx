@@ -5,10 +5,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Upload, Users, FileText, PhoneCall, BarChart3,
-  Search, Settings, Menu, X, ScrollText,
+  Search, Settings, Menu, X, ScrollText, Wallet, PiggyBank, Receipt, ArrowLeftRight, Scale, FolderOpen,
 } from "lucide-react";
 
-// Grouped like the blueprint. Later phases add SOA, Deposits, CWT, Reconciliation, AP Offsets here.
+// Grouped like the blueprint.
 export const NAV_GROUPS = [
   {
     title: "Main",
@@ -24,12 +24,23 @@ export const NAV_GROUPS = [
     items: [
       { href: "/dashboard/collections", label: "Collection Monitoring", icon: PhoneCall },
       { href: "/dashboard/soa", label: "Statement of Account", icon: ScrollText },
+      { href: "/dashboard/payments", label: "Payments", icon: Wallet },
+    ],
+  },
+  {
+    title: "Treasury",
+    items: [
+      { href: "/dashboard/deposits", label: "Customer Deposits", icon: PiggyBank },
+      { href: "/dashboard/cwt", label: "CWT (BIR 2307)", icon: Receipt },
+      { href: "/dashboard/offsets", label: "AP Offsets", icon: ArrowLeftRight },
+      { href: "/dashboard/reconciliation", label: "Reconciliation", icon: Scale },
     ],
   },
   {
     title: "Workspace",
     items: [
       { href: "/dashboard/reports", label: "Reports", icon: BarChart3 },
+      { href: "/dashboard/documents", label: "Documents", icon: FolderOpen },
       { href: "/dashboard/search", label: "Search", icon: Search },
       { href: "/dashboard/settings", label: "Settings", icon: Settings },
     ],

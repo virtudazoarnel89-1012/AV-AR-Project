@@ -8,7 +8,7 @@ import { downloadWorkbook } from "@/lib/excel-export";
 import * as R from "@/lib/reports";
 import ReportView from "@/components/ReportView";
 import { Notice } from "@/components/ui";
-import { FileSpreadsheet, Printer, Lock } from "lucide-react";
+import { FileSpreadsheet, Printer } from "lucide-react";
 import { useUnit } from "@/lib/use-unit";
 import { monthGroups, combineTotals, unitTitle } from "@/lib/business-unit";
 
@@ -28,13 +28,13 @@ const REPORTS: { key: Key; group: string; label: string; source: Source }[] = [
   { key: "performance", group: "Collections", label: "Collection Performance", source: "collections" },
   { key: "soa", group: "Collections", label: "SOA Sending History", source: "soa" },
 ];
-// From the blueprint's 15 reports — these need data the app doesn't hold yet.
-const LATER = [
-  { label: "Monthly Billing Report", why: "needs all invoices issued (Phase 2 ledger)" },
-  { label: "Customer Deposit Report", why: "Phase 5 — deposits" },
-  { label: "CWT Monitoring Report", why: "Phase 5 — BIR 2307 tracking" },
-  { label: "AP Offset Report", why: "Phase 5 — AP offsets" },
-  { label: "Customer Reconciliation Report", why: "Phase 6 — reconciliation center" },
+// Registers that have their own page (with Excel export there)
+const REGISTERS = [
+  { label: "Payments Received (ledger)", href: "/dashboard/payments" },
+  { label: "Customer Deposit Report", href: "/dashboard/deposits" },
+  { label: "CWT Monitoring Report", href: "/dashboard/cwt" },
+  { label: "AP Offset Report", href: "/dashboard/offsets" },
+  { label: "Customer Reconciliation Report", href: "/dashboard/reconciliation" },
 ];
 
 export default function ReportsPage() {
@@ -262,12 +262,12 @@ export default function ReportsPage() {
       )}
 
       <div className="no-print card p-3">
-        <div className="text-[11px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--sub)" }}>Coming with later phases</div>
+        <div className="text-[11px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "var(--sub)" }}>More reports — open the register, filter, then Excel</div>
         <div className="flex flex-wrap gap-2">
-          {LATER.map((l) => (
-            <span key={l.label} className="text-xs rounded-full px-2.5 py-1 flex items-center gap-1" style={{ background: "var(--muted)", color: "var(--sub)" }} title={l.why}>
-              <Lock size={11} /> {l.label} <span style={{ color: "var(--faint)" }}>· {l.why}</span>
-            </span>
+          {REGISTERS.map((l) => (
+            <Link key={l.label} href={l.href} className="text-xs rounded-full px-2.5 py-1 flex items-center gap-1 hover:underline" style={{ background: "var(--muted)", color: "var(--text)" }}>
+              <FileSpreadsheet size={11} /> {l.label}
+            </Link>
           ))}
         </div>
       </div>

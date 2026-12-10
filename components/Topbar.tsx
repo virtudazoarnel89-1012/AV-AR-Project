@@ -8,6 +8,7 @@ import { THEMES, applyTheme } from "@/lib/themes";
 import { UNITS } from "@/lib/business-unit";
 import { useUnit, useSetUnit } from "@/lib/use-unit";
 import { Layers } from "lucide-react";
+import NotificationBell from "@/components/NotificationBell";
 
 const TITLES: [string, string, string][] = [
   ["/dashboard/customers/", "Customer Profile", "Customer 360 — balances, aging and collection history"],
@@ -19,11 +20,17 @@ const TITLES: [string, string, string][] = [
   ["/dashboard/reports", "Reports", "AR aging summary, monthly schedule and detail"],
   ["/dashboard/search", "Search", "Find customers and invoices"],
   ["/dashboard/settings", "Settings", "Users, company and preferences"],
+  ["/dashboard/payments", "Payments", "NetSuite payment applications — the collections ledger"],
+  ["/dashboard/deposits", "Customer Deposits", "Advances received and how much is still unapplied"],
+  ["/dashboard/cwt", "CWT Monitoring", "Creditable withholding tax and BIR Form 2307 tracking"],
+  ["/dashboard/offsets", "AP Offsets", "Netting what we owe a customer against what they owe us"],
+  ["/dashboard/reconciliation", "Reconciliation", "Our books vs the customer's statement, line by line"],
+  ["/dashboard/documents", "Documents", "2307s, signed SOAs, deposit slips and other customer files"],
   ["/dashboard", "Dashboard", "AR Parts — overview of your accounts receivable"],
 ];
 
 export default function Topbar({ userEmail, userName, role }: { userEmail: string; userName?: string; role?: string }) {
-  const [menu, setMenu] = useState<"none" | "user" | "theme">("none");
+  const [menu, setMenu] = useState<"none" | "user" | "theme" | "bell">("none");
   const [theme, setTheme] = useState("midnight");
   const router = useRouter();
   const pathname = usePathname();
@@ -75,6 +82,7 @@ export default function Topbar({ userEmail, userName, role }: { userEmail: strin
             </button>
           ))}
         </div>
+        <NotificationBell open={menu === "bell"} onToggle={() => setMenu(menu === "bell" ? "none" : "bell")} />
         <div className="relative">
           <button onClick={() => setMenu(menu === "theme" ? "none" : "theme")} title="Theme" className="btn-ghost !px-2.5 !py-1.5">
             <Palette size={15} /> <span className="hidden lg:inline text-xs">{THEMES.find((t) => t.key === theme)?.name}</span>
