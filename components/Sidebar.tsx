@@ -40,7 +40,7 @@ function NavLinks({ pathname }: { pathname: string }) {
   return (
     <>
       <div className="flex items-center gap-2.5 mb-6 px-2">
-        <div className="w-9 h-9 rounded-lg flex items-center justify-center font-display text-lg font-bold" style={{ background: "var(--accent)", color: "var(--accent-ink)" }}>
+        <div className="w-9 h-9 rounded-lg flex items-center justify-center font-display text-lg font-bold" style={{ background: "linear-gradient(180deg, var(--accent), var(--accent2))", color: "var(--accent-ink)", boxShadow: "inset 0 1px 0 rgba(255,255,255,.4), 0 4px 10px -3px rgba(0,0,0,.5)" }}>
           AV
         </div>
         <div className="leading-tight">
@@ -58,9 +58,9 @@ function NavLinks({ pathname }: { pathname: string }) {
                 key={href}
                 href={href}
                 className={`flex items-center gap-2.5 px-3 py-2 mb-0.5 rounded-lg text-sm font-medium transition-colors ${
-                  active ? "" : "text-white/70 hover:bg-white/5 hover:text-white"
+                  active ? "nav-active text-white" : "text-white/70 hover:bg-white/5 hover:text-white"
                 }`}
-                style={active ? { background: "rgba(255,255,255,0.08)", color: "var(--accent)" } : undefined}
+                style={active ? { borderLeft: "3px solid var(--accent)" } : undefined}
               >
                 <Icon size={16} /> {label}
               </Link>
@@ -80,14 +80,14 @@ export default function Sidebar() {
 
   return (
     <>
-      <aside className="no-print hidden md:flex md:flex-col fixed top-0 left-0 h-screen w-[230px] p-3.5 z-40 border-r border-white/5 overflow-y-auto" style={{ background: "var(--sidebar)" }}>
+      <aside className="no-print sidebar-3d hidden md:flex md:flex-col fixed top-0 left-0 h-screen w-[230px] p-3.5 z-40 overflow-y-auto" style={{ background: "var(--sidebar)" }}>
         <NavLinks pathname={pathname} />
       </aside>
 
       <button
         onClick={() => setOpen(true)}
         aria-label="Open menu"
-        className="no-print md:hidden fixed top-2.5 left-3 z-30 w-10 h-10 rounded-lg text-white flex items-center justify-center shadow"
+        className="no-print md:hidden fixed top-3 left-3 z-40 w-10 h-10 rounded-lg text-white flex items-center justify-center shadow"
         style={{ background: "var(--sidebar)" }}
       >
         <Menu size={18} />

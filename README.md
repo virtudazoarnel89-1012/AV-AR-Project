@@ -37,6 +37,13 @@ AR Schedule (customer × month) and AR Aging Detail — each exports to Excel an
 company header, open items as of the cutoff, amount due, aging box, print/save as PDF, and email drafts from the three
 templates (copy or open in your email app) with SOA history. Dashboard: Monthly AR Aging Schedule chart and table.
 
+**Dashboard + themes:** the dashboard mirrors the DASHBOARD PARTS sheet — AS OF report-date dropdown (any uploaded
+month-end), Net Outstanding, Gross Overdue, 90+ Days, Customers w/ Balance, Aging by Customer Group (HYP/CHP/Others),
+Aging Mix, Unapplied Credits (payments/credit memos/journals), Top 10 and Top 5 customers, Monthly AR Trend, Open
+Balance by Remarks and Key Observations with a reconciliation check against the report's own grand total. Aging uses
+NetSuite's Age column. 10 themes (Midnight Lime, Classic Light, Summer, White Christmas, Ocean Breeze, Sunset Glow,
+Forest, Cherry Blossom, Autumn Harvest, Royal Gold) with a 3D look; pick from the palette button in the top bar.
+
 **Scaffolded / needs your finishing touches:**
 - Monthly Collection Trend chart — placeholder series; wire it to a real aggregate query
   grouping `collections.actual_payment_date` by month (query pattern is commented in

@@ -138,6 +138,7 @@ export default function UploadsPage() {
           reporting_month: c.month, reporting_year: c.year, as_of_date: c.asOf, uploaded_by: user?.id,
           file_name: chosen.length > 1 ? `${file.name} — ${c.result.sheetName}` : file.name,
           storage_path: path, description: desc || `NetSuite A/R Aging Detail as of ${fmtDate(c.asOf)}`, status: "Active",
+          source_total: c.result.sourceTotal,
         }).select("id").single();
         if (upError) {
           if (upError.code === "23505") throw new Error(`${c.month} ${c.year} from this file is already uploaded. Delete it first, or untick it.`);
@@ -146,7 +147,7 @@ export default function UploadsPage() {
         const invoiceRows = c.result.invoices.map((inv) => ({
           upload_id: up.id, invoice_number: inv.invoice_number, invoice_date: inv.invoice_date, due_date: inv.due_date,
           customer_id: customerId(inv), amount: inv.amount, balance: inv.balance,
-          transaction_type: inv.transaction_type, remarks: inv.remarks, memo: inv.memo,
+          transaction_type: inv.transaction_type, remarks: inv.remarks, memo: inv.memo, age_days: inv.age_days,
           collection_status: inv.balance === 0 ? "Paid" : "Open",
         }));
         try {

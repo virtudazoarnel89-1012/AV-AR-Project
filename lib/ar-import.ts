@@ -19,12 +19,14 @@ export type ParsedInvoice = {
   terms: string | null;
   remarks: string | null;
   memo: string | null;
+  age_days: number | null;     // NetSuite "Age" column
 };
 
 export type ParseResult = {
   sheetName: string;
   headerRow: number;
   asOf: string | null;          // YYYY-MM-DD from "As of …"
+  sourceTotal: number | null;   // the report's own grand "Total" row, for reconciliation
   mapping: Partial<Record<Field, string>>;
   invoices: ParsedInvoice[];
   skipped: { row: number; reason: string }[];
@@ -35,7 +37,7 @@ export type ParseResult = {
 
 type Field =
   | "invoice_number" | "customer_name" | "customer_code" | "invoice_date" | "due_date"
-  | "amount" | "balance" | "terms" | "transaction_type" | "remarks" | "memo";
+  | "amount" | "balance" | "terms" | "transaction_type" | "remarks" | "memo" | "age";
 
 const SYNONYMS: Record<Field, string[]> = {
   invoice_number: ["invoice number", "invoice no", "invoice", "document number", "document no", "doc no", "doc number", "number", "ref no", "reference", "transaction number", "tran id", "si no", "si number", "invoice #"],
@@ -49,6 +51,7 @@ const SYNONYMS: Record<Field, string[]> = {
   transaction_type: ["transaction type", "type", "document type", "tran type"],
   remarks: ["remarks", "remark", "status remarks", "collection remarks"],
   memo: ["memo", "description", "notes"],
+  age: ["age", "age days", "days", "days outstanding", "days past due", "days overdue"],
 };
 
 const REQUIRED: Field[] = ["invoice_number", "customer_name"];
@@ -76,7 +79,7 @@ function mapHeaders(headers: unknown[]): { map: Partial<Record<Field, number>>; 
   const used = new Set<number>();
   let points = 0;
   // Most specific first so "Open Balance" goes to balance and "Transaction Type" isn't taken as a date.
-  const order: Field[] = ["balance", "due_date", "transaction_type", "customer_code", "invoice_number", "invoice_date", "customer_name", "amount", "terms", "remarks", "memo"];
+  const order: Field[] = ["balance", "due_date", "age", "transaction_type", "customer_code", "invoice_number", "invoice_date", "customer_name", "amount", "terms", "remarks", "memo"];
   for (const f of order) {
     let bestCol = -1, bestScore = 0;
     headers.forEach((h, i) => {
@@ -195,6 +198,7 @@ function parseSheet(name: string, rows: unknown[][], rowIdx: number, map: Partia
   const skipped: ParseResult["skipped"] = [];
   const seen = new Set<string>();
   let lastCustomer = "";
+  let sourceTotal: number | null = null;
 
   for (let r = rowIdx + 1; r < rows.length; r++) {
     const row = rows[r] ?? [];
@@ -203,6 +207,9 @@ function parseSheet(name: string, rows: unknown[][], rowIdx: number, map: Partia
     let customer = String(cell(row, "customer_name") ?? "").trim();
     const firstText = String(row.find((v) => v !== null && v !== "") ?? "");
 
+    if (/^\s*(grand\s+)?total\s*$/i.test(firstText) && sourceTotal === null) {
+      const v = toNumber(cell(row, "balance")); if (v !== null) sourceTotal = Math.round(v * 100) / 100;
+    }
     if (!invNo && !customer) continue;
     if (TOTAL_ROW.test(firstText) || TOTAL_ROW.test(invNo) || TOTAL_ROW.test(customer)) continue;
 
@@ -247,6 +254,7 @@ function parseSheet(name: string, rows: unknown[][], rowIdx: number, map: Partia
       terms,
       remarks: text(row, "remarks"),
       memo: text(row, "memo"),
+      age_days: (() => { const a = toNumber(cell(row, "age")); return a === null ? null : Math.round(a); })(),
     });
   }
 
@@ -257,6 +265,7 @@ function parseSheet(name: string, rows: unknown[][], rowIdx: number, map: Partia
     sheetName: name,
     headerRow: rowIdx + 1,
     asOf,
+    sourceTotal,
     mapping,
     invoices,
     skipped,

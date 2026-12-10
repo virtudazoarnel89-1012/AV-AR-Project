@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { ChevronDown, LogOut, UserCheck, Sun, Moon } from "lucide-react";
+import { ChevronDown, LogOut, UserCheck, Palette, Check } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { THEMES, applyTheme } from "@/lib/themes";
 
 const TITLES: [string, string, string][] = [
   ["/dashboard/customers/", "Customer Profile", "Customer 360 — balances, aging and collection history"],
@@ -15,23 +16,27 @@ const TITLES: [string, string, string][] = [
   ["/dashboard/reports", "Reports", "AR aging summary, monthly schedule and detail"],
   ["/dashboard/search", "Search", "Find customers and invoices"],
   ["/dashboard/settings", "Settings", "Users, company and preferences"],
-  ["/dashboard", "Dashboard", "Overview of your accounts receivable"],
+  ["/dashboard", "Dashboard", "AR Parts — overview of your accounts receivable"],
 ];
 
 export default function Topbar({ userEmail, userName, role }: { userEmail: string; userName?: string; role?: string }) {
-  const [open, setOpen] = useState(false);
-  const [dark, setDark] = useState(true);
+  const [menu, setMenu] = useState<"none" | "user" | "theme">("none");
+  const [theme, setTheme] = useState("midnight");
   const router = useRouter();
   const pathname = usePathname();
   const supabase = createClient();
+  const ref = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { setDark(document.documentElement.classList.contains("dark")); }, []);
+  useEffect(() => { setTheme(document.documentElement.dataset.theme || "midnight"); }, []);
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setMenu("none"); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, []);
 
-  function toggleTheme() {
-    const next = !dark;
-    setDark(next);
-    document.documentElement.classList.toggle("dark", next);
-    try { localStorage.setItem("av-theme", next ? "dark" : "light"); } catch {}
+  function pick(key: string) {
+    applyTheme(key);
+    setTheme(key);
   }
 
   async function logout() {
@@ -45,34 +50,52 @@ export default function Topbar({ userEmail, userName, role }: { userEmail: strin
   const initials = display ? display.replace(/@.*/, "").split(/[\s._]+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase() : "??";
 
   return (
-    <div className="no-print flex items-center gap-3 pl-16 pr-4 md:px-6 py-3.5 sticky top-0 z-20 border-b" style={{ background: "var(--bg)", borderColor: "var(--line)" }}>
+    <div className="no-print flex items-center gap-3 pl-16 pr-4 md:px-6 py-3.5 sticky top-0 z-30 border-b backdrop-blur"
+      style={{ background: "color-mix(in srgb, var(--bg) 82%, transparent)", borderColor: "var(--line)" }}>
       <div className="min-w-0">
         <h1 className="font-display text-xl md:text-2xl font-bold leading-tight truncate">{title}</h1>
         <p className="text-xs truncate" style={{ color: "var(--sub)" }}>{subtitle}</p>
       </div>
-      <div className="ml-auto flex items-center gap-2">
-        <button onClick={toggleTheme} title={dark ? "Light mode" : "Dark mode"} className="w-8 h-8 rounded-lg border flex items-center justify-center" style={{ borderColor: "var(--line)" }}>
-          {dark ? <Sun size={15} /> : <Moon size={15} />}
-        </button>
+      <div className="ml-auto flex items-center gap-2" ref={ref}>
         <div className="relative">
-          <button onClick={() => setOpen(!open)} className="flex items-center gap-1.5">
-            <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold" style={{ background: "var(--accent)", color: "var(--accent-ink)" }}>
+          <button onClick={() => setMenu(menu === "theme" ? "none" : "theme")} title="Theme" className="btn-ghost !px-2.5 !py-1.5">
+            <Palette size={15} /> <span className="hidden sm:inline text-xs">{THEMES.find((t) => t.key === theme)?.name}</span>
+          </button>
+          {menu === "theme" && (
+            <div className="absolute right-0 top-11 card w-[300px] p-2.5 z-50">
+              <div className="text-xs font-semibold px-1 pb-2" style={{ color: "var(--sub)" }}>Choose a theme</div>
+              <div className="grid grid-cols-2 gap-2">
+                {THEMES.map((t) => (
+                  <button key={t.key} onClick={() => pick(t.key)}
+                    className="rounded-lg border p-2 text-left transition-transform hover:-translate-y-0.5"
+                    style={{ borderColor: theme === t.key ? "var(--accent)" : "var(--line)", boxShadow: theme === t.key ? "0 0 0 1px var(--accent)" : undefined }}>
+                    <div className="h-10 rounded-md mb-1.5 relative overflow-hidden"
+                      style={{ background: `linear-gradient(135deg, ${t.swatch[0]} 0%, ${t.swatch[0]} 55%, ${t.swatch[1]} 55%)`, boxShadow: "inset 0 1px 0 rgba(255,255,255,.25), 0 3px 8px -3px rgba(0,0,0,.4)" }}>
+                      <span className="absolute right-1.5 bottom-1.5 w-4 h-4 rounded-full" style={{ background: t.swatch[2], boxShadow: "0 2px 4px rgba(0,0,0,.35)" }} />
+                    </div>
+                    <div className="text-xs font-semibold flex items-center justify-between">{t.name}{theme === t.key && <Check size={12} />}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="relative">
+          <button onClick={() => setMenu(menu === "user" ? "none" : "user")} className="flex items-center gap-1.5">
+            <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold"
+              style={{ background: "linear-gradient(180deg, var(--accent), var(--accent2))", color: "var(--accent-ink)", boxShadow: "inset 0 1px 0 rgba(255,255,255,.4), 0 3px 8px -3px var(--shadow)" }}>
               {initials}
             </div>
             <ChevronDown size={14} />
           </button>
-          {open && (
-            <div className="absolute right-0 top-10 card w-56 shadow-xl overflow-hidden">
+          {menu === "user" && (
+            <div className="absolute right-0 top-10 card w-56 overflow-hidden z-50">
               <div className="p-3 border-b" style={{ borderColor: "var(--line)" }}>
                 <div className="text-sm font-semibold truncate">{display}</div>
                 <div className="text-xs truncate" style={{ color: "var(--sub)" }}>{userEmail}{role ? ` · ${role.replace("_", " ")}` : ""}</div>
               </div>
-              <a href="/dashboard/settings" className="flex items-center gap-2 px-3 py-2.5 text-xs hover:bg-slate-50">
-                <UserCheck size={13} /> Settings
-              </a>
-              <button onClick={logout} className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-red-600 hover:bg-slate-50">
-                <LogOut size={13} /> Logout
-              </button>
+              <a href="/dashboard/settings" className="flex items-center gap-2 px-3 py-2.5 text-xs hover:bg-slate-50"><UserCheck size={13} /> Settings</a>
+              <button onClick={logout} className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-red-600 hover:bg-slate-50"><LogOut size={13} /> Logout</button>
             </div>
           )}
         </div>

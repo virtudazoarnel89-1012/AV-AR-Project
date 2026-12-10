@@ -2,112 +2,235 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ---------------------------------------------------------------
-   Theme tokens. Light = original look; Dark = Resolut-style
-   (near-black, lime accent). The theme toggle in the top bar adds
-   or removes the "dark" class on <html>.
----------------------------------------------------------------- */
-:root {
-  --bg: #f6f8fa;
-  --card: #ffffff;
-  --muted: #f8fafc;
-  --line: #e2e8f0;
-  --text: #0f2137;
-  --sub: #64748b;
-  --faint: #94a3b8;
-  --accent: #0fa968;
-  --accent-ink: #ffffff;
-  --accent-soft: #ecfdf5;
-  --danger: #dc2626;
-  --danger-soft: #fef2f2;
-  --warn: #d97706;
-  --warn-soft: #fffbeb;
-  --info: #2563eb;
-  --info-soft: #eff6ff;
-  --sidebar: #0f2137;
+/* =================================================================
+   THEMES — 10 palettes. Picked from the palette button in the top bar;
+   saved per browser. Every page reads these variables.
+   --card2 is the lighter top of the 3D card gradient; --hl is the
+   top-edge highlight strength; --shadow is the drop-shadow colour.
+================================================================== */
+:root, html[data-theme="classic"] {
+  --bg: #eef2f6; --bg-art: radial-gradient(1200px 600px at 100% -10%, #dfe9f3 0%, transparent 60%);
+  --card: #ffffff; --card2: #f9fbfd; --muted: #f1f5f9; --line: #dbe2ea;
+  --text: #0f2137; --sub: #5b6b7f; --faint: #94a3b8;
+  --accent: #0fa968; --accent2: #0b8a55; --accent-ink: #ffffff; --accent-soft: rgba(15,169,104,.12);
+  --danger: #dc2626; --danger-soft: rgba(220,38,38,.1); --warn: #d97706; --warn-soft: rgba(217,119,6,.12);
+  --info: #2563eb; --info-soft: rgba(37,99,235,.1);
+  --sidebar: linear-gradient(180deg, #13294a 0%, #0f2137 100%); --sidebar-solid: #0f2137;
+  --c1: #0fa968; --c2: #2563eb; --c3: #8b5cf6; --c4: #f59e0b; --c5: #f97316; --c6: #dc2626;
+  --hl: .9; --shadow: rgba(15,33,55,.16);
 }
-html.dark {
-  --bg: #0b0b0d;
-  --card: #151619;
-  --muted: #1c1d21;
-  --line: #2a2b31;
-  --text: #f4f4f5;
-  --sub: #a1a1aa;
-  --faint: #71717a;
-  --accent: #c6f432;
-  --accent-ink: #0b0b0d;
-  --accent-soft: rgba(198, 244, 50, 0.12);
-  --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.12);
-  --warn: #f59e0b;
-  --warn-soft: rgba(245, 158, 11, 0.12);
-  --info: #60a5fa;
-  --info-soft: rgba(96, 165, 250, 0.12);
-  --sidebar: #0f1012;
-  color-scheme: dark;
+html[data-theme="midnight"] {
+  --bg: #0b0b0d; --bg-art: radial-gradient(900px 500px at 90% -10%, rgba(198,244,50,.07) 0%, transparent 60%);
+  --card: #16171b; --card2: #1e1f25; --muted: #22232a; --line: #2d2e36;
+  --text: #f4f4f5; --sub: #a1a1aa; --faint: #71717a;
+  --accent: #c6f432; --accent2: #9fcc14; --accent-ink: #0b0b0d; --accent-soft: rgba(198,244,50,.12);
+  --danger: #f87171; --danger-soft: rgba(248,113,113,.12); --warn: #f59e0b; --warn-soft: rgba(245,158,11,.12);
+  --info: #60a5fa; --info-soft: rgba(96,165,250,.12);
+  --sidebar: linear-gradient(180deg, #141519 0%, #0c0d0f 100%); --sidebar-solid: #0f1012;
+  --c1: #c6f432; --c2: #60a5fa; --c3: #a78bfa; --c4: #f59e0b; --c5: #fb923c; --c6: #f87171;
+  --hl: .06; --shadow: rgba(0,0,0,.6);
 }
+html[data-theme="summer"] {
+  --bg: #fff6de; --bg-art: radial-gradient(700px 420px at 95% -5%, rgba(255,193,7,.45) 0%, transparent 60%), radial-gradient(900px 500px at -10% 110%, rgba(0,188,212,.22) 0%, transparent 60%);
+  --card: #fffdf7; --card2: #fffaf0; --muted: #fff1cc; --line: #f2d9a2;
+  --text: #3b2a12; --sub: #8a6a3a; --faint: #b89a6a;
+  --accent: #ff8a00; --accent2: #e06b00; --accent-ink: #ffffff; --accent-soft: rgba(255,138,0,.14);
+  --danger: #e53935; --danger-soft: rgba(229,57,53,.1); --warn: #f4a100; --warn-soft: rgba(244,161,0,.14);
+  --info: #00a6c0; --info-soft: rgba(0,166,192,.12);
+  --sidebar: linear-gradient(180deg, #00a3b8 0%, #00727f 100%); --sidebar-solid: #00838f;
+  --c1: #ff8a00; --c2: #00bcd4; --c3: #ffca28; --c4: #26a69a; --c5: #ff7043; --c6: #e53935;
+  --hl: .95; --shadow: rgba(160,100,0,.18);
+}
+html[data-theme="christmas"] {
+  --bg: #f3f8fb; --bg-art: linear-gradient(180deg, #eaf3f9 0%, #f8fbfd 100%);
+  --card: #ffffff; --card2: #f7fbfd; --muted: #eef5f9; --line: #d6e4ec;
+  --text: #1d2b36; --sub: #5d7385; --faint: #97aab8;
+  --accent: #c62828; --accent2: #9e1c1c; --accent-ink: #ffffff; --accent-soft: rgba(198,40,40,.1);
+  --danger: #b71c1c; --danger-soft: rgba(183,28,28,.1); --warn: #c99a06; --warn-soft: rgba(212,160,23,.14);
+  --info: #2e7d32; --info-soft: rgba(46,125,50,.1);
+  --sidebar: linear-gradient(180deg, #1b6b3a 0%, #0f3f22 100%); --sidebar-solid: #14532d;
+  --c1: #2e7d32; --c2: #c62828; --c3: #d4a017; --c4: #0f766e; --c5: #ef5350; --c6: #8e0000;
+  --hl: .95; --shadow: rgba(20,60,90,.16);
+}
+html[data-theme="ocean"] {
+  --bg: #04121f; --bg-art: radial-gradient(900px 500px at 100% 0%, rgba(34,211,238,.12) 0%, transparent 60%), radial-gradient(800px 500px at 0% 100%, rgba(56,189,248,.08) 0%, transparent 60%);
+  --card: #0b2236; --card2: #0f2c45; --muted: #12324d; --line: #1c4161;
+  --text: #e6f4ff; --sub: #8fb4d1; --faint: #5f86a6;
+  --accent: #22d3ee; --accent2: #06a8c4; --accent-ink: #04121f; --accent-soft: rgba(34,211,238,.13);
+  --danger: #fb7185; --danger-soft: rgba(251,113,133,.13); --warn: #fbbf24; --warn-soft: rgba(251,191,36,.13);
+  --info: #38bdf8; --info-soft: rgba(56,189,248,.13);
+  --sidebar: linear-gradient(180deg, #072036 0%, #020b14 100%); --sidebar-solid: #031020;
+  --c1: #22d3ee; --c2: #38bdf8; --c3: #818cf8; --c4: #34d399; --c5: #fbbf24; --c6: #fb7185;
+  --hl: .07; --shadow: rgba(0,0,0,.6);
+}
+html[data-theme="sunset"] {
+  --bg: #1a0b1f; --bg-art: radial-gradient(900px 500px at 100% 0%, rgba(255,122,89,.18) 0%, transparent 60%), radial-gradient(800px 500px at 0% 100%, rgba(192,132,252,.14) 0%, transparent 60%);
+  --card: #2a1230; --card2: #36173e; --muted: #3b1a43; --line: #4d2456;
+  --text: #fff1f5; --sub: #d9a5c0; --faint: #a1728d;
+  --accent: #ff7a59; --accent2: #f25530; --accent-ink: #1a0b1f; --accent-soft: rgba(255,122,89,.15);
+  --danger: #ff4d6d; --danger-soft: rgba(255,77,109,.14); --warn: #ffb703; --warn-soft: rgba(255,183,3,.14);
+  --info: #c084fc; --info-soft: rgba(192,132,252,.14);
+  --sidebar: linear-gradient(180deg, #2b0d33 0%, #12051a 100%); --sidebar-solid: #14061a;
+  --c1: #ff7a59; --c2: #ffb703; --c3: #c084fc; --c4: #f472b6; --c5: #fb923c; --c6: #ff4d6d;
+  --hl: .07; --shadow: rgba(0,0,0,.6);
+}
+html[data-theme="forest"] {
+  --bg: #0b1410; --bg-art: radial-gradient(900px 500px at 100% 0%, rgba(74,222,128,.09) 0%, transparent 60%);
+  --card: #12201a; --card2: #182b22; --muted: #1b3027; --line: #264034;
+  --text: #ecfdf3; --sub: #9cc5ae; --faint: #6b8f7b;
+  --accent: #4ade80; --accent2: #22b45e; --accent-ink: #0b1410; --accent-soft: rgba(74,222,128,.13);
+  --danger: #f87171; --danger-soft: rgba(248,113,113,.12); --warn: #facc15; --warn-soft: rgba(250,204,21,.12);
+  --info: #5eead4; --info-soft: rgba(94,234,212,.12);
+  --sidebar: linear-gradient(180deg, #11261b 0%, #060e0a 100%); --sidebar-solid: #07100c;
+  --c1: #4ade80; --c2: #5eead4; --c3: #a3e635; --c4: #facc15; --c5: #fb923c; --c6: #f87171;
+  --hl: .06; --shadow: rgba(0,0,0,.6);
+}
+html[data-theme="sakura"] {
+  --bg: #fff4f7; --bg-art: radial-gradient(800px 450px at 100% -10%, rgba(255,182,203,.5) 0%, transparent 60%);
+  --card: #ffffff; --card2: #fff8fb; --muted: #ffe8f0; --line: #f6cfdc;
+  --text: #4a1c2e; --sub: #9b5b74; --faint: #c993a8;
+  --accent: #e75480; --accent2: #c93a65; --accent-ink: #ffffff; --accent-soft: rgba(231,84,128,.12);
+  --danger: #c2185b; --danger-soft: rgba(194,24,91,.1); --warn: #e69100; --warn-soft: rgba(245,158,11,.13);
+  --info: #8e7cc3; --info-soft: rgba(142,124,195,.12);
+  --sidebar: linear-gradient(180deg, #8a2a52 0%, #5a1431 100%); --sidebar-solid: #6d1b3b;
+  --c1: #e75480; --c2: #8e7cc3; --c3: #f8a5c2; --c4: #f6b93b; --c5: #ff8fab; --c6: #c2185b;
+  --hl: .95; --shadow: rgba(120,30,70,.15);
+}
+html[data-theme="autumn"] {
+  --bg: #f6ede2; --bg-art: radial-gradient(800px 450px at 100% -10%, rgba(234,140,60,.25) 0%, transparent 60%);
+  --card: #fffaf3; --card2: #fff6ea; --muted: #f3e3cd; --line: #e6cfb0;
+  --text: #3d2614; --sub: #7d5a3c; --faint: #ae8d6d;
+  --accent: #c2410c; --accent2: #9a330a; --accent-ink: #ffffff; --accent-soft: rgba(194,65,12,.12);
+  --danger: #b91c1c; --danger-soft: rgba(185,28,28,.1); --warn: #d97706; --warn-soft: rgba(217,119,6,.13);
+  --info: #a16207; --info-soft: rgba(161,98,7,.12);
+  --sidebar: linear-gradient(180deg, #57361c 0%, #2e1b0d 100%); --sidebar-solid: #3d2614;
+  --c1: #c2410c; --c2: #a16207; --c3: #65a30d; --c4: #ea8c3c; --c5: #7c2d12; --c6: #b91c1c;
+  --hl: .9; --shadow: rgba(90,50,20,.18);
+}
+html[data-theme="royal"] {
+  --bg: #0a0f24; --bg-art: radial-gradient(900px 500px at 100% 0%, rgba(233,196,106,.12) 0%, transparent 60%);
+  --card: #121a3a; --card2: #19234b; --muted: #1c2754; --line: #283468;
+  --text: #f5f3e7; --sub: #b9b49a; --faint: #7f7b66;
+  --accent: #e9c46a; --accent2: #c9a043; --accent-ink: #0a0f24; --accent-soft: rgba(233,196,106,.14);
+  --danger: #f87171; --danger-soft: rgba(248,113,113,.12); --warn: #f4a261; --warn-soft: rgba(244,162,97,.13);
+  --info: #8ab4f8; --info-soft: rgba(138,180,248,.13);
+  --sidebar: linear-gradient(180deg, #111a42 0%, #050817 100%); --sidebar-solid: #060a1a;
+  --c1: #e9c46a; --c2: #8ab4f8; --c3: #b39ddb; --c4: #2a9d8f; --c5: #f4a261; --c6: #f87171;
+  --hl: .07; --shadow: rgba(0,0,0,.6);
+}
+html.dark { color-scheme: dark; }
 
 body {
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  background: var(--bg);
+  background: var(--bg-art), var(--bg);
+  background-attachment: fixed;
   color: var(--text);
+  min-height: 100vh;
 }
-
 .font-display { font-family: Georgia, 'Times New Roman', serif; letter-spacing: -0.01em; }
 
-/* ---------------------------------------------------------------
-   Dark mode: map the light utility classes used across the app
-   to the dark tokens, so every page follows the theme.
----------------------------------------------------------------- */
-html.dark .bg-white { background-color: var(--card); }
-html.dark .bg-slate-50, html.dark .hover\:bg-slate-50:hover { background-color: var(--muted); }
-html.dark .bg-slate-100 { background-color: #24252a; }
-html.dark .border-slate-100, html.dark .border-slate-200, html.dark .border { border-color: var(--line); }
-html.dark .text-navy-900 { color: var(--text); }
-html.dark .text-slate-600 { color: #d4d4d8; }
-html.dark .text-slate-500 { color: var(--sub); }
-html.dark .text-slate-400 { color: var(--faint); }
-html.dark .bg-navy-900 { background-color: #26272c; }
-html.dark .border-navy-900 { border-color: #3a3b42; }
-html.dark .bg-emerald-600 { background-color: var(--accent); color: var(--accent-ink); }
-html.dark .bg-emerald-600 svg { color: var(--accent-ink); }
-html.dark .border-emerald-600 { border-color: var(--accent); }
-html.dark .bg-emerald-50 { background-color: var(--accent-soft); }
-html.dark .text-emerald-600, html.dark .text-emerald-700, html.dark .text-emerald-800 { color: var(--accent); }
-html.dark .border-emerald-200 { border-color: rgba(198, 244, 50, 0.3); }
-html.dark .bg-red-50, html.dark .bg-red-100 { background-color: var(--danger-soft); }
-html.dark .text-red-600, html.dark .text-red-700 { color: var(--danger); }
-html.dark .bg-amber-50 { background-color: var(--warn-soft); }
-html.dark .text-amber-700, html.dark .text-amber-800 { color: var(--warn); }
-html.dark .bg-blue-50 { background-color: var(--info-soft); }
-html.dark .text-blue-700 { color: var(--info); }
-html.dark input, html.dark select, html.dark textarea { color: var(--text); }
-html.dark input::placeholder, html.dark textarea::placeholder { color: var(--faint); }
+/* White Christmas: gentle snowfall */
+html[data-theme="christmas"] body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 60; opacity: .55;
+  background-image:
+    radial-gradient(2px 2px at 20px 30px, #b9d3e3 50%, transparent 51%),
+    radial-gradient(3px 3px at 120px 80px, #c9dceb 50%, transparent 51%),
+    radial-gradient(2px 2px at 220px 150px, #b9d3e3 50%, transparent 51%),
+    radial-gradient(3px 3px at 300px 20px, #d6e6f1 50%, transparent 51%),
+    radial-gradient(2px 2px at 380px 200px, #b9d3e3 50%, transparent 51%);
+  background-size: 400px 260px;
+  animation: snow 18s linear infinite;
+}
+@keyframes snow { from { background-position: 0 0; } to { background-position: 120px 780px; } }
+/* Summer: a warm sun glow behind the header */
+html[data-theme="summer"] main::before {
+  content: ""; position: fixed; top: -140px; right: -140px; width: 360px; height: 360px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,214,0,.45) 0%, rgba(255,160,0,.12) 45%, transparent 70%);
+  pointer-events: none; z-index: 0;
+}
+@media (prefers-reduced-motion: reduce) { html[data-theme="christmas"] body::after { animation: none; } }
 
-/* Form fields used in modals (Collections, Customers, …) */
+/* =================================================================
+   Map the utility classes used across pages to the theme variables
+================================================================== */
+html .bg-white { background-color: var(--card); }
+html .bg-slate-50, html .hover\:bg-slate-50:hover { background-color: var(--muted); }
+html .bg-slate-100 { background-color: var(--muted); }
+html .border-slate-100, html .border-slate-200, html .border { border-color: var(--line); }
+html .text-navy-900 { color: var(--text); }
+html .text-slate-600 { color: var(--text); opacity: .85; }
+html .text-slate-500 { color: var(--sub); }
+html .text-slate-400 { color: var(--faint); }
+html .bg-navy-900 { background: var(--sidebar); }
+html .border-navy-900 { border-color: var(--line); }
+html .bg-emerald-600 { background: linear-gradient(180deg, var(--accent) 0%, var(--accent2) 100%); color: var(--accent-ink); }
+html .bg-emerald-600 svg { color: var(--accent-ink); }
+html .border-emerald-600 { border-color: var(--accent); }
+html .bg-emerald-50 { background-color: var(--accent-soft); }
+html .text-emerald-600, html .text-emerald-700, html .text-emerald-800 { color: var(--accent2); }
+html.dark .text-emerald-600, html.dark .text-emerald-700, html.dark .text-emerald-800 { color: var(--accent); }
+html .border-emerald-200 { border-color: var(--accent-soft); }
+html .bg-red-50, html .bg-red-100 { background-color: var(--danger-soft); }
+html .text-red-600, html .text-red-700 { color: var(--danger); }
+html .bg-amber-50 { background-color: var(--warn-soft); }
+html .text-amber-700, html .text-amber-800 { color: var(--warn); }
+html .bg-blue-50 { background-color: var(--info-soft); }
+html .text-blue-700 { color: var(--info); }
+html input, html select, html textarea { color: var(--text); }
+html input::placeholder, html textarea::placeholder { color: var(--faint); }
+
+/* =================================================================
+   3D look: raised cards, bevelled buttons, depth on hover
+================================================================== */
 @layer components {
+  .card {
+    @apply rounded-xl border;
+    position: relative;
+    background: linear-gradient(180deg, var(--card2) 0%, var(--card) 100%);
+    border-color: var(--line);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, var(--hl)),
+      0 1px 2px rgba(0, 0, 0, .12),
+      0 10px 28px -12px var(--shadow);
+  }
+  .card-3d {
+    transition: transform .25s ease, box-shadow .25s ease;
+    transform-style: preserve-3d;
+  }
+  .card-3d:hover {
+    transform: perspective(900px) translateY(-3px) rotateX(2.5deg);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, var(--hl)),
+      0 2px 4px rgba(0, 0, 0, .14),
+      0 22px 40px -16px var(--shadow);
+  }
   .input {
     @apply w-full border rounded-lg px-3 py-2 text-sm;
     background: var(--card);
     border-color: var(--line);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, .08);
   }
-  .input:disabled {
-    background: var(--muted);
-    color: var(--faint);
-  }
-  .card {
-    @apply rounded-xl border;
-    background: var(--card);
-    border-color: var(--line);
-  }
+  .input:disabled { background: var(--muted); color: var(--faint); }
   .btn-accent {
     @apply text-sm font-semibold rounded-lg px-3.5 py-2 flex items-center gap-1.5 justify-center disabled:opacity-60;
-    background: var(--accent);
+    background: linear-gradient(180deg, var(--accent) 0%, var(--accent2) 100%);
     color: var(--accent-ink);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 3px 0 var(--accent2), 0 6px 14px -6px var(--shadow);
+    transition: transform .08s ease, box-shadow .08s ease;
   }
+  .btn-accent:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 1px 0 var(--accent2); }
   .btn-ghost {
     @apply text-sm font-semibold rounded-lg px-3.5 py-2 border flex items-center gap-1.5 justify-center;
     border-color: var(--line);
+    background: linear-gradient(180deg, var(--card2) 0%, var(--card) 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, var(--hl)), 0 2px 0 var(--line);
+  }
+  .btn-ghost:active { transform: translateY(1px); box-shadow: 0 1px 0 var(--line); }
+  .kpi-value { text-shadow: 0 1px 0 rgba(255,255,255,calc(var(--hl) * .5)), 0 2px 6px var(--shadow); }
+  .sidebar-3d { box-shadow: inset -1px 0 0 rgba(255,255,255,.06), 6px 0 24px -12px rgba(0,0,0,.5); }
+  .nav-active {
+    background: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.06));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 4px 10px -4px rgba(0,0,0,.45);
   }
 }
 
@@ -115,25 +238,26 @@ html.dark input::placeholder, html.dark textarea::placeholder { color: var(--fai
 .recharts-cartesian-axis-tick-value { fill: var(--sub); }
 .recharts-cartesian-grid line { stroke: var(--line); }
 .recharts-default-tooltip { background: var(--card) !important; border-color: var(--line) !important; color: var(--text); }
+.recharts-legend-item-text { color: var(--sub) !important; }
 
-/* ---------------------------------------------------------------
-   Printing (reports and SOA): always light, no menu or buttons.
----------------------------------------------------------------- */
+/* =================================================================
+   Printing (reports and SOA): always plain white, no menu or buttons
+================================================================== */
 .print-only { display: none; }
 @media print {
   @page { size: A4; margin: 12mm; }
-  html, html.dark {
-    --bg: #ffffff; --card: #ffffff; --muted: #f3f4f6; --line: #d1d5db; --text: #111111;
-    --sub: #4b5563; --faint: #6b7280; --accent: #111111; --accent-ink: #ffffff; --danger: #b91c1c;
+  html, html[data-theme] {
+    --bg: #ffffff; --bg-art: none; --card: #ffffff; --card2: #ffffff; --muted: #f3f4f6; --line: #d1d5db; --text: #111111;
+    --sub: #4b5563; --faint: #6b7280; --accent: #111111; --accent2: #111111; --accent-ink: #ffffff; --danger: #b91c1c;
     color-scheme: light;
   }
-  html.dark .bg-white, html.dark .bg-slate-50 { background: #ffffff !important; }
+  html body::after, html main::before { display: none !important; }
   body { background: #ffffff !important; color: #111111 !important; font-size: 10pt; }
   .no-print { display: none !important; }
   .print-only { display: block !important; }
   .print-full { margin-left: 0 !important; }
   main { padding: 0 !important; }
-  .card { border: none !important; box-shadow: none !important; padding: 0 !important; }
+  .card { border: none !important; box-shadow: none !important; padding: 0 !important; background: #fff !important; }
   .overflow-auto { overflow: visible !important; }
   table { min-width: 0 !important; width: 100% !important; }
   .report-table td, .report-table th { padding: 3px 5px !important; font-size: 8.5pt; }
@@ -141,11 +265,9 @@ html.dark input::placeholder, html.dark textarea::placeholder { color: var(--fai
   thead { display: table-header-group; }
   tfoot { display: table-footer-group; }
   a { color: inherit !important; text-decoration: none !important; }
-}
-
-/* SOA paper is always printed-looking (white), even in dark mode */
-html.dark .soa-paper .border, html.dark .soa-paper [class*="border-gray"] { border-color: #d1d5db; }
-html.dark .soa-paper .border-black { border-color: #111; }
-@media print {
   .soa-paper { box-shadow: none !important; padding: 0 !important; border-radius: 0 !important; }
 }
+
+/* SOA paper always looks like paper (white), whatever the theme */
+html .soa-paper .border, html .soa-paper [class*="border-gray"] { border-color: #d1d5db; }
+html .soa-paper .border-black { border-color: #111; }

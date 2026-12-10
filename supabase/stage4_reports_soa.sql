@@ -1,11 +1,13 @@
 -- =====================================================================
 -- AV-AR — Stage 4: As-of aging, monthly schedule, reports and SOA
--- Run ONCE in Supabase → SQL Editor, after phase1_foundation.sql.
+-- Run in Supabase → SQL Editor, after phase1_foundation.sql. Safe to run again.
 -- No invoice or collection rows are deleted.
 --
---   1. Each upload keeps its NetSuite "As of" date; aging (days and buckets)
---      is measured as of that date — like the Age column in NetSuite —
---      instead of today. Buckets: Current, 1-30, 31-60, 61-90, 91-120, 120+.
+--   1. Each upload keeps its NetSuite "As of" date and its grand Total.
+--      Aging uses NetSuite's own Age column when the report has one (so the
+--      buckets match your Excel dashboard exactly); otherwise days are counted
+--      from the due date to the As-of date. Buckets: Current, 1-30, 31-60,
+--      61-90, 91-120, 120+ (the dashboard groups 91-120 and 120+ as 90+).
 --   2. Invoices keep NetSuite Transaction Type and Memo (Remarks go in the existing remarks column).
 --   3. Customer codes are split from names ("CHP-CBN CHEVROLET BACOLOD" →
 --      code CHP-CBN, name CHEVROLET BACOLOD) and tagged with a brand.
@@ -21,6 +23,8 @@ update public.uploads set as_of_date = least(
     upload_date::date)
   where as_of_date is null;
 
+alter table public.uploads add column if not exists source_total numeric(14,2);
+alter table public.invoices add column if not exists age_days int;
 alter table public.invoices add column if not exists transaction_type text;
 alter table public.invoices add column if not exists memo text;
 
@@ -66,13 +70,13 @@ create view public.invoice_aging with (security_invoker = true) as
 select
   i.*,
   coalesce(u.as_of_date, current_date) as as_of_date,
-  (coalesce(u.as_of_date, current_date) - i.due_date) as days_outstanding,
+  coalesce(i.age_days, coalesce(u.as_of_date, current_date) - i.due_date) as days_outstanding,
   case
-    when (coalesce(u.as_of_date, current_date) - i.due_date) <= 0 then 'Current'
-    when (coalesce(u.as_of_date, current_date) - i.due_date) between 1 and 30 then '1-30'
-    when (coalesce(u.as_of_date, current_date) - i.due_date) between 31 and 60 then '31-60'
-    when (coalesce(u.as_of_date, current_date) - i.due_date) between 61 and 90 then '61-90'
-    when (coalesce(u.as_of_date, current_date) - i.due_date) between 91 and 120 then '91-120'
+    when coalesce(i.age_days, coalesce(u.as_of_date, current_date) - i.due_date) <= 0 then 'Current'
+    when coalesce(i.age_days, coalesce(u.as_of_date, current_date) - i.due_date) between 1 and 30 then '1-30'
+    when coalesce(i.age_days, coalesce(u.as_of_date, current_date) - i.due_date) between 31 and 60 then '31-60'
+    when coalesce(i.age_days, coalesce(u.as_of_date, current_date) - i.due_date) between 61 and 90 then '61-90'
+    when coalesce(i.age_days, coalesce(u.as_of_date, current_date) - i.due_date) between 91 and 120 then '91-120'
     else '120+'
   end as aging_bucket
 from public.invoices i
@@ -135,7 +139,7 @@ group by c.id;
 -- One row per upload: monthly AR aging schedule for the dashboard
 create view public.ar_upload_totals with (security_invoker = true) as
 select
-  u.id as upload_id, u.reporting_month, u.reporting_year, u.status, u.upload_date, u.as_of_date, u.file_name,
+  u.id as upload_id, u.reporting_month, u.reporting_year, u.status, u.upload_date, u.as_of_date, u.file_name, u.source_total,
   public.month_number(u.reporting_month) as month_no,
   coalesce(sum(p.open_items), 0)::int          as invoices,
   coalesce(sum(p.current_amt), 0)::numeric(14,2) as current_amt,
