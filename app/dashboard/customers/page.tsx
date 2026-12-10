@@ -5,8 +5,10 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { fetchAll, peso, pesoShort } from "@/lib/fetch-all";
 import CustomerForm from "@/components/CustomerForm";
-import { Notice, Badge, Stat } from "@/components/ui";
-import { Search, Plus, Pencil, ArrowUpDown } from "lucide-react";
+import { Notice, Badge, Stat, Modal } from "@/components/ui";
+import { downloadMaster, parseMaster, FIELD_LABEL, type MasterChange } from "@/lib/customer-master";
+import { brandForCode } from "@/lib/ar-import";
+import { Search, Plus, Pencil, ArrowUpDown, Download, Upload, AlertTriangle } from "lucide-react";
 
 type Row = any;
 type SortKey = "name" | "receivable" | "overdue" | "over_90" | "max_days_overdue";
@@ -23,6 +25,37 @@ export default function CustomersPage() {
   const [editing, setEditing] = useState<any | null>(null);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [bulk, setBulk] = useState<{ changes: MasterChange[]; unchanged: number; skipped: string[] } | null>(null);
+  const [applying, setApplying] = useState<string | null>(null);
+
+  async function readMaster(file: File | undefined) {
+    if (!file) return;
+    setMessage(null);
+    try {
+      setBulk(parseMaster(await file.arrayBuffer(), Object.values(customers)));
+    } catch (e: any) { setMessage({ kind: "error", text: e.message }); }
+  }
+
+  async function applyMaster() {
+    if (!bulk) return;
+    let updated = 0, added = 0;
+    const failed: string[] = [];
+    const todo = bulk.changes.filter((c) => c.fields.length > 0);
+    for (const [i, c] of todo.entries()) {
+      setApplying(`Saving ${i + 1} of ${todo.length}…`);
+      const { error } = c.isNew
+        ? await supabase.from("customers").insert({ ...c.set, brand: brandForCode(c.code) })
+        : await supabase.from("customers").update(c.set).eq("id", c.id!);
+      if (error) failed.push(`${c.code}: ${error.message.includes("row-level security") ? "only admins and AR specialists can edit customers" : error.message}`);
+      else c.isNew ? added++ : updated++;
+    }
+    setApplying(null);
+    setBulk(null);
+    setMessage(failed.length
+      ? { kind: "error", text: `Updated ${updated}, added ${added}. Not saved — ${failed.slice(0, 3).join("; ")}${failed.length > 3 ? "…" : ""}` }
+      : { kind: "ok", text: `Customer master saved: ${updated} updated, ${added} added.` });
+    load();
+  }
 
   const load = useCallback(async () => {
     try {
@@ -84,13 +117,18 @@ export default function CustomersPage() {
       <div className="flex flex-wrap gap-2.5 items-center">
         <div className="relative flex-1 min-w-[200px]">
           <Search size={14} className="absolute left-2.5 top-3" style={{ color: "var(--faint)" }} />
-          <input className="input pl-8" placeholder="Search name, code, branch, TIN…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input className="input pl-8" placeholder="Search code, company, corporate name, TIN…" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
         <select className="input w-auto" value={status} onChange={(e) => setStatus(e.target.value as any)}>
           <option value="Active">Active</option><option value="Inactive">Inactive</option><option value="All">All statuses</option>
         </select>
         <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={onlyBalance} onChange={(e) => setOnlyBalance(e.target.checked)} /> With balance</label>
         <button onClick={() => setEditing({})} className="btn-accent"><Plus size={14} /> Add customer</button>
+        <button onClick={() => downloadMaster(Object.values(customers))} className="btn-ghost" title="Download all customers to Excel"><Download size={14} /> Master</button>
+        <label className="btn-ghost cursor-pointer" title="Upload the edited Excel to update customers in bulk">
+          <Upload size={14} /> Upload
+          <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(e) => { readMaster(e.target.files?.[0]); e.target.value = ""; }} />
+        </label>
       </div>
 
       <Notice message={message} onClose={() => setMessage(null)} />
@@ -102,7 +140,7 @@ export default function CustomersPage() {
           <div className="hidden md:block card overflow-auto">
             <table className="w-full min-w-[1000px] text-sm">
               <thead><tr className="text-xs border-b" style={{ color: "var(--sub)", borderColor: "var(--line)" }}>
-                <Th k="name" label="Customer" /><th className="text-left p-3">Branch</th><th className="text-left p-3">Terms</th>
+                <Th k="name" label="Code / Company" /><th className="text-left p-3">Corporate name</th><th className="text-left p-3">Terms</th>
                 <Th k="receivable" label="Receivable" right /><Th k="overdue" label="Overdue" right /><Th k="over_90" label="Over 90" right />
                 <Th k="max_days_overdue" label="Oldest" right /><th className="text-left p-3">Assigned AR</th><th className="text-left p-3">Status</th><th className="p-3"></th>
               </tr></thead>
@@ -115,7 +153,7 @@ export default function CustomersPage() {
                         <Link href={`/dashboard/customers/${r.customer_id}`} className="font-semibold hover:underline">{r.name}</Link>
                         <div className="text-xs" style={{ color: "var(--faint)" }}>{r.customer_code}</div>
                       </td>
-                      <td className="p-3">{r.branch ?? "—"}</td>
+                      <td className="p-3 text-xs max-w-[220px]">{customers[r.customer_id]?.registered_name ?? <span style={{ color: "var(--faint)" }}>—</span>}</td>
                       <td className="p-3">{r.payment_terms ?? "—"}</td>
                       <td className="p-3 text-right font-semibold">{peso(r.receivable)}{overLimit && <div className="text-[11px] text-red-600 font-normal">over limit {peso(r.credit_limit, 0)}</div>}</td>
                       <td className="p-3 text-right">{Number(r.overdue) ? <span className="text-red-600">{peso(r.overdue)}</span> : "—"}</td>
@@ -139,13 +177,43 @@ export default function CustomersPage() {
                   <div className="font-semibold text-sm whitespace-nowrap">{peso(r.receivable, 0)}</div>
                 </div>
                 <div className="flex justify-between text-xs mt-1" style={{ color: "var(--faint)" }}>
-                  <span>{r.customer_code}{r.branch ? ` · ${r.branch}` : ""}</span>
+                  <span>{r.customer_code}{customers[r.customer_id]?.registered_name ? ` · ${customers[r.customer_id].registered_name}` : ""}</span>
                   {Number(r.overdue) > 0 && <span className="text-red-600">{pesoShort(r.overdue)} overdue · {r.max_days_overdue}d</span>}
                 </div>
               </Link>
             ))}
           </div>
         </>
+      )}
+
+      {bulk && (
+        <Modal title="Update customer master" onClose={() => !applying && setBulk(null)} wide>
+          <div className="text-sm">
+            <b>{bulk.changes.filter((c) => !c.isNew && c.fields.length).length}</b> customers to update ·{" "}
+            <b>{bulk.changes.filter((c) => c.isNew).length}</b> new · {bulk.unchanged} unchanged
+          </div>
+          {bulk.skipped.length > 0 && (
+            <div className="text-xs rounded-lg p-2.5 bg-amber-50 text-amber-700">Skipped: {bulk.skipped.join("; ")}</div>
+          )}
+          <div className="border rounded-lg max-h-[50vh] overflow-auto" style={{ borderColor: "var(--line)" }}>
+            {bulk.changes.length === 0 && <div className="p-4 text-sm" style={{ color: "var(--sub)" }}>No changes found in the file.</div>}
+            {bulk.changes.map((c) => (
+              <div key={c.code} className="p-2.5 border-b last:border-0 text-xs" style={{ borderColor: "var(--line)" }}>
+                <div className="flex justify-between gap-2">
+                  <b>{c.code} {c.isNew ? <span className="text-emerald-700">(new)</span> : customers[c.id!]?.name}</b>
+                  <span style={{ color: "var(--faint)" }}>{c.fields.map((f) => FIELD_LABEL[f]).join(", ")}</span>
+                </div>
+                {c.fields.includes("registered_name") && <div style={{ color: "var(--sub)" }}>Corporate name → {c.set.registered_name ?? "(cleared)"}</div>}
+                {c.fields.includes("status") && <div style={{ color: "var(--sub)" }}>Status → {c.set.status}</div>}
+                {c.errors.map((e) => <div key={e} className="text-amber-700 flex gap-1"><AlertTriangle size={11} className="mt-0.5" />{e} — not changed</div>)}
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <button onClick={applyMaster} disabled={!!applying || !bulk.changes.some((c) => c.fields.length)} className="btn-accent flex-1">{applying ?? "Save changes"}</button>
+            <button onClick={() => setBulk(null)} disabled={!!applying} className="btn-ghost">Cancel</button>
+          </div>
+        </Modal>
       )}
 
       {editing && (

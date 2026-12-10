@@ -71,10 +71,16 @@ export default function CustomerForm({
   return (
     <Modal title={f.id ? `Edit ${initial?.name}` : "New customer"} onClose={onClose} wide>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-        <Field label="Customer code *"><input className="input" value={f.customer_code} onChange={set("customer_code")} /></Field>
-        <Field label="Customer / dealer name *"><input className="input" value={f.name} onChange={set("name")} /></Field>
-        <Field label="Registered company name"><input className="input" value={f.registered_name ?? ""} onChange={set("registered_name")} /></Field>
-        <Field label="Dealer / branch"><input className="input" value={f.branch ?? ""} onChange={set("branch")} /></Field>
+        <Field label="Customer code *" hint={f.customer_code && f.name ? `NetSuite customer: ${f.customer_code} ${f.name}` : "e.g. CHP-CBB"}>
+          <input className="input" value={f.customer_code} onChange={set("customer_code")} />
+        </Field>
+        <Field label="Company / branch name *" hint="e.g. CHEVROLET BAGUIO"><input className="input" value={f.name} onChange={set("name")} /></Field>
+        <div className="md:col-span-2">
+          <Field label="Corporate name (billing — shown as “Bill to” on the SOA)" hint="Registered company, e.g. NORTH LUZON AUTOCITY INC.">
+            <input className="input" value={f.registered_name ?? ""} onChange={set("registered_name")} />
+          </Field>
+        </div>
+        <Field label="Area / region (optional)"><input className="input" value={f.branch ?? ""} onChange={set("branch")} /></Field>
         <div className="md:col-span-2"><Field label="Business address"><input className="input" value={f.address ?? ""} onChange={set("address")} /></Field></div>
         <Field label="TIN"><input className="input" placeholder="000-000-000-000" value={f.tin ?? ""} onChange={set("tin")} /></Field>
         <Field label="Contact number"><input className="input" value={f.phone ?? ""} onChange={set("phone")} /></Field>
@@ -94,7 +100,7 @@ export default function CustomerForm({
             {collectors.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           </select>
         </Field>
-        <Field label="Account status">
+        <Field label="Account status" hint="Inactive customers are hidden from pick lists">
           <select className="input" value={f.status} onChange={set("status")}>
             <option>Active</option><option>Inactive</option>
           </select>

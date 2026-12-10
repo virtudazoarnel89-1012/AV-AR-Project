@@ -83,7 +83,10 @@ export default function Customer360() {
             <Badge className={STATUS_STYLE[latestStatus]}>{latestStatus}</Badge>
           </div>
           <div className="text-sm mt-0.5" style={{ color: "var(--sub)" }}>
-            {customer.customer_code}{customer.registered_name ? ` · ${customer.registered_name}` : ""}{customer.branch ? ` · ${customer.branch}` : ""}
+            Customer code <b>{customer.customer_code}</b> · NetSuite: {customer.customer_code} {customer.name}
+          </div>
+          <div className="text-sm" style={{ color: customer.registered_name ? "var(--text)" : "var(--faint)" }}>
+            Corporate name: <b>{customer.registered_name || "not set — add it with Edit"}</b>{customer.branch ? ` · ${customer.branch}` : ""}
           </div>
         </div>
         <div className="flex gap-2 flex-wrap">
@@ -119,7 +122,7 @@ export default function Customer360() {
           </div>
 
           <div className="card p-4 grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3 text-sm">
-            <Info icon={<Building2 size={14} />} label="Registered name" value={customer.registered_name} />
+            <Info icon={<Building2 size={14} />} label="Corporate name (Bill to)" value={customer.registered_name} />
             <Info icon={<MapPin size={14} />} label="Business address" value={customer.address} />
             <Info label="TIN" value={customer.tin} />
             <Info label="Credit terms / limit" value={`${customer.payment_terms ?? "—"} · ${peso(customer.credit_limit, 0)}`} />
@@ -132,9 +135,9 @@ export default function Customer360() {
             <Info label="Date created" value={fmtDate(customer.created_at)} />
             <Info label="Remarks" value={customer.notes} />
           </div>
-          {(!customer.email || !customer.tin || !customer.address) && (
+          {(!customer.email || !customer.tin || !customer.address || !customer.registered_name) && (
             <div className="text-xs rounded-lg p-3 bg-amber-50 text-amber-700">
-              Missing {[!customer.email && "email", !customer.tin && "TIN", !customer.address && "address"].filter(Boolean).join(", ")} — these are needed on the Statement of Account. Tap <b>Edit</b> to add them.
+              Missing {[!customer.registered_name && "corporate name", !customer.email && "email", !customer.tin && "TIN", !customer.address && "address"].filter(Boolean).join(", ")} — these are needed on the Statement of Account. Tap <b>Edit</b> to add them.
             </div>
           )}
         </>

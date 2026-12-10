@@ -79,14 +79,17 @@ export default function SOAPage() {
   }, [items]);
 
   const companyName = company?.company_name && company.company_name !== "Your Company" ? company.company_name : "";
-  const customerName = customer?.registered_name || customer?.name || "";
+  // Bill to = corporate name, with "Account: <company / branch name>" underneath; the code shows on the right.
+  const corporate = customer?.registered_name?.trim() || "";
+  const customerName = corporate || customer?.name || "";
+  const emailName = corporate && customer?.name && corporate.toLowerCase() !== customer.name.toLowerCase() ? `${corporate} (${customer.name})` : customerName;
 
   // Refill the email whenever the template, customer or amounts change.
   useEffect(() => {
     if (!customer) return;
     const t = SOA_TEMPLATES.find((x) => x.key === templateKey)!;
     const values = {
-      "Customer Name": customerName, "Cutoff Date": fmtDate(cutoff), "Amount Due": money(totals.net),
+      "Customer Name": emailName, "Cutoff Date": fmtDate(cutoff), "Amount Due": money(totals.net),
       "Sender Name": me.name || "", "Company Name": companyName,
     };
     setEmail({
@@ -94,7 +97,7 @@ export default function SOAPage() {
       subject: fillTemplate(t.subject, values),
       body: fillTemplate(t.body, values).replace(/\n\n\n+/g, "\n\n").replace(/\n+$/, ""),
     });
-  }, [templateKey, customer, customerName, cutoff, totals.net, me.name, companyName]);
+  }, [templateKey, customer, emailName, cutoff, totals.net, me.name, companyName]);
 
   async function log(action: string, withEmail = false) {
     if (!customer) return;
@@ -133,7 +136,7 @@ export default function SOAPage() {
     window.location.href = `mailto:${encodeURIComponent(email.to).replace(/%40/g, "@").replace(/%2C/g, ",")}?${q.toString().replace(/\+/g, "%20")}`;
   }
 
-  const missing = customer ? [!customer.email && "email", !customer.address && "address", !customer.tin && "TIN"].filter(Boolean) : [];
+  const missing = customer ? [!customer.registered_name && "corporate name (Bill to)", !customer.email && "email", !customer.address && "address", !customer.tin && "TIN"].filter(Boolean) : [];
 
   return (
     <div className="flex flex-col gap-4">
@@ -143,7 +146,7 @@ export default function SOAPage() {
           <Field label="Customer">
             <select className="input" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
               <option value="">Choose a customer…</option>
-              {customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.customer_code} — {c.name}{n(c.open_items) ? ` (${peso(c.net_balance, 0)})` : ""}</option>)}
+              {customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.customer_code} {c.name}{n(c.open_items) ? ` — ${peso(c.net_balance, 0)}` : ""}</option>)}
             </select>
           </Field>
         </div>
@@ -195,6 +198,7 @@ export default function SOAPage() {
                 <div>
                   <div className="font-bold uppercase text-[10px] text-gray-500">Bill to</div>
                   <div className="font-bold text-sm">{customerName}</div>
+                  <div>Account: <b>{customer.name}</b></div>
                   {customer.address && <div>{customer.address}</div>}
                   {customer.tin && <div>TIN: {customer.tin}</div>}
                   {(customer.accounting_contact || customer.contact_person) && <div>Attention: {customer.accounting_contact || customer.contact_person}</div>}

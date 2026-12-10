@@ -137,6 +137,24 @@ export default function UploadsPage() {
         if (error) throw new Error(`Couldn't add customers: ${error.message}`);
         (created ?? []).forEach((c: any) => { byCode.set(c.customer_code.toLowerCase(), c.id); byName.set(c.name.trim().toLowerCase(), c.id); });
       }
+      // Corporate name from NetSuite's "Billing Addressee" column → fill customers whose corporate name is empty
+      const billing = new Map<string, string>();
+      for (const c of chosen) for (const inv of c.result.invoices) {
+        const k = (inv.customer_code || inv.customer_name).toLowerCase();
+        if (inv.billing_name && !billing.has(k)) billing.set(k, inv.billing_name);
+      }
+      let corporateFilled = 0;
+      if (billing.size) {
+        setBusy("Updating corporate names…");
+        const current = await fetchAll((f, t) => supabase.from("customers").select("id, customer_code, name, registered_name").order("id").range(f, t));
+        for (const cu of current as any[]) {
+          const name = billing.get(cu.customer_code.toLowerCase()) ?? billing.get(cu.name.toLowerCase());
+          if (name && !cu.registered_name) {
+            const { error } = await supabase.from("customers").update({ registered_name: name }).eq("id", cu.id);
+            if (!error) corporateFilled++;
+          }
+        }
+      }
       const customerId = (inv: ParseResult["invoices"][number]) =>
         (inv.customer_code && byCode.get(inv.customer_code.toLowerCase())) ||
         byCode.get(makeCustomerCode(inv.customer_name).toLowerCase()) ||
@@ -174,7 +192,7 @@ export default function UploadsPage() {
       }
 
       const filled = await fillCompanyDetails(mergedCompany(chosen));
-      setMessage({ kind: "ok", text: `Imported ${done.length} month${done.length > 1 ? "s" : ""}: ${done.join(", ")}. Dashboard and reports now include them.${filled.length ? ` Company ${filled.join(", ")} saved to Settings from the report heading.` : ""}` });
+      setMessage({ kind: "ok", text: `Imported ${done.length} month${done.length > 1 ? "s" : ""}: ${done.join(", ")}. Dashboard and reports now include them.${corporateFilled ? ` Corporate names added for ${corporateFilled} customer${corporateFilled > 1 ? "s" : ""} (from Billing Addressee).` : ""}${filled.length ? ` Company ${filled.join(", ")} saved to Settings from the report heading.` : ""}` });
       reset();
     } catch (e: any) {
       if (done.length === 0) await supabase.storage.from(BUCKET).remove([path]);

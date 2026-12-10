@@ -20,6 +20,7 @@ export type ParsedInvoice = {
   remarks: string | null;
   memo: string | null;
   age_days: number | null;     // NetSuite "Age" column
+  billing_name: string | null; // NetSuite "Address: Billing Addressee" = corporate name
 };
 
 export type ParseResult = {
@@ -38,11 +39,11 @@ export type ParseResult = {
 
 type Field =
   | "invoice_number" | "customer_name" | "customer_code" | "invoice_date" | "due_date"
-  | "amount" | "balance" | "terms" | "transaction_type" | "remarks" | "memo" | "age";
+  | "amount" | "balance" | "terms" | "transaction_type" | "remarks" | "memo" | "age" | "billing_name";
 
 const SYNONYMS: Record<Field, string[]> = {
   invoice_number: ["invoice number", "invoice no", "invoice", "document number", "document no", "doc no", "doc number", "number", "ref no", "reference", "transaction number", "tran id", "si no", "si number", "invoice #"],
-  customer_name: ["customer name", "customer", "name", "client", "client name", "account name", "customer job", "customer project", "company name", "bill to"],
+  customer_name: ["customer name", "customer", "name", "client", "client name", "account name", "customer job", "customer project"],
   customer_code: ["customer code", "customer id", "customer no", "customer number", "client code", "account code", "account no", "cust id", "entity id"],
   invoice_date: ["invoice date", "date", "transaction date", "document date", "doc date", "trandate", "billing date", "posting date"],
   due_date: ["due date", "duedate", "date due", "maturity date", "due"],
@@ -53,6 +54,7 @@ const SYNONYMS: Record<Field, string[]> = {
   remarks: ["remarks", "remark", "status remarks", "collection remarks"],
   memo: ["memo", "description", "notes"],
   age: ["age", "age days", "days", "days outstanding", "days past due", "days overdue"],
+  billing_name: ["address billing addressee", "billing addressee", "addressee", "bill to", "billing name", "corporate name", "registered name", "company name"],
 };
 
 const REQUIRED: Field[] = ["invoice_number", "customer_name"];
@@ -80,7 +82,7 @@ function mapHeaders(headers: unknown[]): { map: Partial<Record<Field, number>>; 
   const used = new Set<number>();
   let points = 0;
   // Most specific first so "Open Balance" goes to balance and "Transaction Type" isn't taken as a date.
-  const order: Field[] = ["balance", "due_date", "age", "transaction_type", "customer_code", "invoice_number", "invoice_date", "customer_name", "amount", "terms", "remarks", "memo"];
+  const order: Field[] = ["balance", "due_date", "age", "billing_name", "transaction_type", "customer_code", "invoice_number", "invoice_date", "customer_name", "amount", "terms", "remarks", "memo"];
   for (const f of order) {
     let bestCol = -1, bestScore = 0;
     headers.forEach((h, i) => {
@@ -290,6 +292,7 @@ function parseSheet(name: string, rows: unknown[][], rowIdx: number, map: Partia
       remarks: text(row, "remarks"),
       memo: text(row, "memo"),
       age_days: (() => { const a = toNumber(cell(row, "age")); return a === null ? null : Math.round(a); })(),
+      billing_name: text(row, "billing_name"),
     });
   }
 

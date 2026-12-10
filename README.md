@@ -55,6 +55,12 @@ and month: promises kept/broken, collected ÷ promised), SOA Sending History. Bu
 address, TIN, phone or email printed above the table are copied to Settings → Company & SOA — only into fields that are
 still empty, so anything you typed is kept. The preview shows what was found before you import.
 
+**Customer names:** Customer Code (e.g. CHP-CBB), Company / Branch Name (CHEVROLET BAGUIO) and Corporate Name
+(NORTH LUZON AUTOCITY INC.). The SOA bills to the corporate name with "Account: <company / branch name>" underneath.
+Corporate names fill automatically from NetSuite's "Address: Billing Addressee" column when empty. Customers → Master
+downloads the customer master to Excel; edit it and use Upload to update status, names, corporate name, TIN, address,
+emails, terms and limits in bulk (blank cell = no change, CLEAR = empty the field, new codes are added).
+
 **Scaffolded / needs your finishing touches:**
 - Monthly Collection Trend chart — placeholder series; wire it to a real aggregate query
   grouping `collections.actual_payment_date` by month (query pattern is commented in
