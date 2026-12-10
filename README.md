@@ -41,6 +41,10 @@ Monitoring (mark paid), Search, Settings (users list, company info, currency), A
 1. Open **SQL Editor** in your Supabase project.
 2. Paste and run `supabase/schema.sql` (creates all tables + the `invoice_aging` view + audit triggers).
 3. Paste and run `supabase/policies.sql` (enables RLS with role-based access).
+   Then paste and run `supabase/stage1_security.sql` (locks data to logged-in users, stops
+   self-promotion to admin, and creates the auto-profile trigger below — so step 4 is already done).
+   **Already have a project with a simple `profiles` table?** Run `supabase/setup_existing_project.sql`
+   instead of all three files (run it once only).
 4. Create the auto-profile trigger so every new auth user gets a `profiles` row:
 
 ```sql
