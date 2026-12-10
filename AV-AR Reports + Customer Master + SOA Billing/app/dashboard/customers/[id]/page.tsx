@@ -1,0 +1,255 @@
+"use client";
+
+import { useEffect, useState, useCallback, useMemo } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import { fetchAll, peso, pesoShort, fmtDate } from "@/lib/fetch-all";
+import { STATUS_STYLE, displayStatus } from "@/lib/collections";
+import CustomerForm from "@/components/CustomerForm";
+import { Badge, Stat, Notice } from "@/components/ui";
+import { ArrowLeft, Pencil, PhoneCall, Download, Mail, Phone, MapPin, User, Building2, ScrollText } from "lucide-react";
+
+const TABS = ["Overview", "Open Items", "AR Aging", "Collection History"] as const;
+type Tab = (typeof TABS)[number];
+
+const BUCKETS = [
+  { key: "current_amt", label: "Current" }, { key: "d1_30", label: "1–30 days" }, { key: "d31_60", label: "31–60 days" },
+  { key: "d61_90", label: "61–90 days" }, { key: "over_90", label: "Over 90 days" },
+];
+
+export default function Customer360() {
+  const { id } = useParams<{ id: string }>();
+  const supabase = createClient();
+  const [tab, setTab] = useState<Tab>("Overview");
+  const [customer, setCustomer] = useState<any>(null);
+  const [summary, setSummary] = useState<any>(null);
+  const [items, setItems] = useState<any[]>([]);
+  const [history, setHistory] = useState<any[]>([]);
+  const [collectors, setCollectors] = useState<{ id: string; label: string }[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [notFound, setNotFound] = useState(false);
+
+  const load = useCallback(async () => {
+    const [c, s, inv, col, profs] = await Promise.all([
+      supabase.from("customers").select("*").eq("id", id).maybeSingle(),
+      supabase.from("ar_customer_summary").select("*").eq("customer_id", id).maybeSingle(),
+      fetchAll((f, t) => supabase.from("invoice_aging_current").select("*").eq("customer_id", id).neq("balance", 0).order("days_outstanding", { ascending: false }).range(f, t)),
+      supabase.from("collections").select("*, invoices(invoice_number), profiles!collections_collector_id_fkey(full_name)").eq("customer_id", id).order("created_at", { ascending: false }),
+      supabase.from("profiles").select("id, full_name, role").neq("role", "viewer").order("full_name"),
+    ]);
+    if (!c.data) { setNotFound(true); return; }
+    setCustomer(c.data);
+    setSummary(s.data);
+    setItems(inv);
+    setHistory(col.data ?? []);
+    setCollectors((profs.data ?? []).map((p: any) => ({ id: p.id, label: p.full_name })));
+  }, [supabase, id]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const payments = useMemo(() => history.filter((h) => Number(h.amount_paid) > 0), [history]);
+  const lastPayment = payments.map((p) => p.actual_payment_date).filter(Boolean).sort().pop();
+  const totalPaid = payments.reduce((s, p) => s + Number(p.amount_paid), 0);
+  const latestStatus = history[0] ? displayStatus(history[0]) : "Not Yet Contacted";
+  const oldest = items.filter((i) => Number(i.balance) > 0)[0];
+
+  function exportItems() {
+    const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const head = ["Invoice No", "Invoice Date", "Due Date", "Amount", "Balance", "Days Past Due", "Aging"].map(q).join(",");
+    const body = items.map((i) => [i.invoice_number, i.invoice_date, i.due_date, i.amount, i.balance, i.days_outstanding, i.aging_bucket].map(q).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([head + "\n" + body], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = `${customer.customer_code}_open_items.csv`; a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  if (notFound) return <div className="card p-8 text-center text-sm">Customer not found. <Link href="/dashboard/customers" className="underline">Back to customers</Link></div>;
+  if (!customer) return <div className="text-sm" style={{ color: "var(--sub)" }}>Loading…</div>;
+
+  const assigned = collectors.find((c) => c.id === customer.assigned_ar)?.label;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Link href="/dashboard/customers" className="text-xs inline-flex items-center gap-1 w-fit" style={{ color: "var(--sub)" }}><ArrowLeft size={12} /> All customers</Link>
+
+      {/* Header */}
+      <div className="card p-4 flex flex-wrap gap-4 items-start">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="font-display text-2xl font-bold">{customer.name}</h2>
+            <Badge className={customer.status === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-600"}>{customer.status}</Badge>
+            <Badge className={STATUS_STYLE[latestStatus]}>{latestStatus}</Badge>
+          </div>
+          <div className="text-sm mt-0.5" style={{ color: "var(--sub)" }}>
+            Customer code <b>{customer.customer_code}</b> · NetSuite: {customer.customer_code} {customer.name}
+          </div>
+          <div className="text-sm" style={{ color: customer.registered_name ? "var(--text)" : "var(--faint)" }}>
+            Corporate name: <b>{customer.registered_name || "not set — add it with Edit"}</b>{customer.branch ? ` · ${customer.branch}` : ""}
+          </div>
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          <Link href={`/dashboard/collections?new=1&customer=${customer.id}`} className="btn-accent"><PhoneCall size={14} /> Log follow-up</Link>
+          <Link href={`/dashboard/soa?customer=${customer.id}`} className="btn-ghost"><ScrollText size={14} /> SOA</Link>
+          <button onClick={() => setEditing(true)} className="btn-ghost"><Pencil size={14} /> Edit</button>
+        </div>
+      </div>
+
+      <Notice message={message} onClose={() => setMessage(null)} />
+
+      {/* Tabs */}
+      <div className="flex gap-1 overflow-x-auto border-b" style={{ borderColor: "var(--line)" }}>
+        {TABS.map((t) => (
+          <button key={t} onClick={() => setTab(t)} className="px-3.5 py-2 text-sm font-semibold whitespace-nowrap border-b-2 -mb-px"
+            style={{ borderColor: tab === t ? "var(--accent)" : "transparent", color: tab === t ? "var(--text)" : "var(--sub)" }}>
+            {t}{t === "Open Items" ? ` (${items.length})` : t === "Collection History" ? ` (${history.length})` : ""}
+          </button>
+        ))}
+      </div>
+
+      {tab === "Overview" && (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <Stat label="Total outstanding" value={peso(summary?.net_balance)} sub="Net of credits" />
+            <Stat label="Overdue" value={peso(summary?.overdue)} tone={Number(summary?.overdue) > 0 ? "danger" : undefined} sub={summary?.max_days_overdue ? `Oldest ${summary.max_days_overdue} days` : undefined} />
+            <Stat label="Current (not yet due)" value={peso(summary?.current_amt)} tone="accent" />
+            <Stat label="Unapplied credits" value={peso(summary?.unapplied_credits)} sub="Credit memos / unapplied payments" />
+            <Stat label="Open items" value={String(summary?.open_items ?? 0)} />
+            <Stat label="Oldest outstanding invoice" value={oldest?.invoice_number ?? "—"} sub={oldest ? `Due ${fmtDate(oldest.due_date)} · ${peso(oldest.balance)}` : undefined} />
+            <Stat label="Payments recorded" value={peso(totalPaid)} sub={`${payments.length} payment${payments.length === 1 ? "" : "s"} in Collection Monitoring`} />
+            <Stat label="Last payment" value={fmtDate(lastPayment)} />
+          </div>
+
+          <div className="card p-4 grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+            <Info icon={<Building2 size={14} />} label="Corporate name (Bill to)" value={customer.registered_name} />
+            <Info icon={<MapPin size={14} />} label="Business address" value={customer.address} />
+            <Info label="TIN" value={customer.tin} />
+            <Info label="Credit terms / limit" value={`${customer.payment_terms ?? "—"} · ${peso(customer.credit_limit, 0)}`} />
+            <Info icon={<User size={14} />} label="Contact person" value={customer.contact_person} />
+            <Info icon={<User size={14} />} label="Accounting contact" value={customer.accounting_contact} />
+            <Info icon={<Mail size={14} />} label="Email (SOA recipient)" value={customer.email} />
+            <Info icon={<Mail size={14} />} label="Additional recipients" value={customer.cc_emails} />
+            <Info icon={<Phone size={14} />} label="Contact number" value={customer.phone} />
+            <Info label="Assigned AR personnel" value={assigned} />
+            <Info label="Date created" value={fmtDate(customer.created_at)} />
+            <Info label="Remarks" value={customer.notes} />
+          </div>
+          {(!customer.email || !customer.tin || !customer.address || !customer.registered_name) && (
+            <div className="text-xs rounded-lg p-3 bg-amber-50 text-amber-700">
+              Missing {[!customer.registered_name && "corporate name", !customer.email && "email", !customer.tin && "TIN", !customer.address && "address"].filter(Boolean).join(", ")} — these are needed on the Statement of Account. Tap <b>Edit</b> to add them.
+            </div>
+          )}
+        </>
+      )}
+
+      {tab === "Open Items" && (
+        <div className="flex flex-col gap-2">
+          <div className="flex justify-between items-center text-xs" style={{ color: "var(--sub)" }}>
+            <span>From the latest NetSuite aging upload</span>
+            {items.length > 0 && <button onClick={exportItems} className="btn-ghost !py-1.5 text-xs"><Download size={12} /> CSV</button>}
+          </div>
+          <div className="card overflow-auto">
+            <table className="w-full min-w-[760px] text-sm">
+              <thead><tr className="text-xs border-b" style={{ color: "var(--sub)", borderColor: "var(--line)" }}>
+                <th className="text-left p-3">Document</th><th className="text-left p-3">Invoice date</th><th className="text-left p-3">Due date</th>
+                <th className="text-right p-3">Amount</th><th className="text-right p-3">Balance</th><th className="text-right p-3">Days past due</th><th className="p-3"></th>
+              </tr></thead>
+              <tbody>
+                {items.length === 0 && <tr><td colSpan={7} className="p-5 text-center" style={{ color: "var(--faint)" }}>No open items.</td></tr>}
+                {items.map((i) => (
+                  <tr key={i.id} className="border-b last:border-0" style={{ borderColor: "var(--line)" }}>
+                    <td className="p-3 font-semibold">{i.invoice_number}</td>
+                    <td className="p-3">{fmtDate(i.invoice_date)}</td>
+                    <td className="p-3">{fmtDate(i.due_date)}</td>
+                    <td className="p-3 text-right">{peso(i.amount)}</td>
+                    <td className={`p-3 text-right font-semibold ${Number(i.balance) < 0 ? "text-emerald-700" : ""}`}>{peso(i.balance)}</td>
+                    <td className={`p-3 text-right ${i.days_outstanding > 90 ? "text-red-600 font-semibold" : ""}`}>{i.days_outstanding > 0 ? i.days_outstanding : "—"}</td>
+                    <td className="p-3">
+                      {Number(i.balance) > 0 && (
+                        <Link href={`/dashboard/collections?new=1&customer=${customer.id}&invoice=${i.id}`} className="text-xs font-semibold text-emerald-700 whitespace-nowrap">Log follow-up</Link>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === "AR Aging" && (
+        <div className="card p-4">
+          {BUCKETS.map((b) => {
+            const v = Number(summary?.[b.key] ?? 0);
+            const tot = Number(summary?.receivable ?? 0) || 1;
+            return (
+              <div key={b.key} className="mb-3">
+                <div className="flex justify-between text-sm mb-1">
+                  <span style={{ color: "var(--sub)" }}>{b.label}</span>
+                  <span className="font-semibold">{peso(v)} <span className="text-xs font-normal" style={{ color: "var(--faint)" }}>{((v / tot) * 100).toFixed(1)}%</span></span>
+                </div>
+                <div className="h-2.5 rounded-full" style={{ background: "var(--muted)" }}>
+                  <div className="h-2.5 rounded-full" style={{ width: `${(v / tot) * 100}%`, background: b.key === "over_90" ? "var(--danger)" : b.key === "current_amt" ? "var(--accent)" : "var(--warn)" }} />
+                </div>
+              </div>
+            );
+          })}
+          <div className="flex justify-between text-sm font-bold border-t pt-3 mt-1" style={{ borderColor: "var(--line)" }}>
+            <span>Total receivable</span><span>{peso(summary?.receivable)}</span>
+          </div>
+          <div className="flex justify-between text-sm mt-1" style={{ color: "var(--sub)" }}>
+            <span>Less unapplied credits</span><span>{peso(summary?.unapplied_credits)}</span>
+          </div>
+          <div className="flex justify-between text-sm font-bold mt-1">
+            <span>Net outstanding</span><span>{peso(summary?.net_balance)}</span>
+          </div>
+        </div>
+      )}
+
+      {tab === "Collection History" && (
+        <div className="flex flex-col gap-2.5">
+          {history.length === 0 && (
+            <div className="card p-8 text-center text-sm" style={{ color: "var(--sub)" }}>
+              No follow-ups yet. <Link href={`/dashboard/collections?new=1&customer=${customer.id}`} className="underline">Log the first one</Link>.
+            </div>
+          )}
+          {history.map((h) => (
+            <div key={h.id} className="card p-3.5">
+              <div className="flex justify-between gap-2 flex-wrap">
+                <div className="text-sm font-semibold">
+                  {fmtDate(h.follow_up_date || h.created_at)}{h.contact_mode ? ` · ${h.contact_mode}` : ""}{h.invoices?.invoice_number ? ` · ${h.invoices.invoice_number}` : ""}
+                </div>
+                <Badge className={STATUS_STYLE[displayStatus(h)]}>{displayStatus(h)}</Badge>
+              </div>
+              <div className="text-xs mt-0.5" style={{ color: "var(--faint)" }}>
+                {h.profiles?.full_name ?? "—"}{h.contact_person ? ` → ${h.contact_person}` : ""}
+              </div>
+              {h.remarks && <div className="text-sm mt-2">{h.remarks}</div>}
+              {h.customer_response && <div className="text-sm mt-1" style={{ color: "var(--sub)" }}>Response: {h.customer_response}</div>}
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs mt-2" style={{ color: "var(--sub)" }}>
+                {h.promise_to_pay && <span>Promise: {fmtDate(h.promise_to_pay)} · {peso(h.promised_amount)}</span>}
+                {Number(h.amount_paid) > 0 && <span className="text-emerald-700">Paid {peso(h.amount_paid)} on {fmtDate(h.actual_payment_date)}{h.payment_reference ? ` · ${h.payment_reference}` : ""}</span>}
+                {h.next_follow_up_date && <span>Next follow-up: {fmtDate(h.next_follow_up_date)}</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {editing && (
+        <CustomerForm initial={customer} collectors={collectors} onClose={() => setEditing(false)}
+          onSaved={() => { setEditing(false); setMessage({ kind: "ok", text: "Customer saved." }); load(); }} />
+      )}
+    </div>
+  );
+}
+
+function Info({ label, value, icon }: { label: string; value?: string | null; icon?: React.ReactNode }) {
+  return (
+    <div>
+      <div className="text-xs flex items-center gap-1" style={{ color: "var(--faint)" }}>{icon}{label}</div>
+      <div className={value ? "" : "opacity-50"}>{value || "—"}</div>
+    </div>
+  );
+}

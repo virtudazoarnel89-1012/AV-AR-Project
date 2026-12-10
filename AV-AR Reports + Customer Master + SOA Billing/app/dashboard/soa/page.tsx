@@ -1,0 +1,305 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/client";
+import { fetchAll, peso, fmtDate, todayISO } from "@/lib/fetch-all";
+import { SOA_TEMPLATES, fillTemplate, DEFAULT_SOA_NOTE } from "@/lib/soa-templates";
+import { Field, Notice } from "@/components/ui";
+import { Printer, Mail, Copy, Check, History, AlertTriangle } from "lucide-react";
+
+const BUCKETS = [
+  { key: "Current", label: "Current" }, { key: "1-30", label: "1–30 days" }, { key: "31-60", label: "31–60 days" },
+  { key: "61-90", label: "61–90 days" }, { key: "91-120", label: "91–120 days" }, { key: "120+", label: "Over 120 days" },
+];
+const n = (v: any) => Number(v ?? 0);
+const money = (v: any) => peso(v);
+
+export default function SOAPage() {
+  const supabase = createClient();
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [uploads, setUploads] = useState<any[]>([]);
+  const [company, setCompany] = useState<any>(null);
+  const [me, setMe] = useState<{ id: string; name: string }>({ id: "", name: "" });
+  const [customerId, setCustomerId] = useState("");
+  const [uploadId, setUploadId] = useState("");
+  const [items, setItems] = useState<any[]>([]);
+  const [history, setHistory] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
+  const [templateKey, setTemplateKey] = useState<string>(SOA_TEMPLATES[0].key);
+  const [email, setEmail] = useState({ to: "", cc: "", subject: "", body: "" });
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      const [{ data: { user } }, cust, { data: ups }, { data: co }] = await Promise.all([
+        supabase.auth.getUser(),
+        fetchAll((f, t) => supabase.from("ar_customer_summary").select("customer_id, customer_code, name, net_balance, open_items").order("customer_id").range(f, t)),
+        supabase.from("ar_upload_totals").select("upload_id, reporting_month, reporting_year, as_of_date").eq("status", "Active").order("as_of_date", { ascending: false }),
+        supabase.from("company_settings").select("*").maybeSingle(),
+      ]);
+      const { data: prof } = user ? await supabase.from("profiles").select("full_name").eq("id", user.id).single() : { data: null };
+      setMe({ id: user?.id ?? "", name: prof?.full_name && !prof.full_name.includes("@") ? prof.full_name : "" });
+      setCustomers(cust.sort((a: any, b: any) => String(a.customer_code).localeCompare(String(b.customer_code))));
+      setUploads(ups ?? []);
+      setUploadId(ups?.[0]?.upload_id ?? "");
+      setCompany(co);
+      const pre = new URLSearchParams(window.location.search).get("customer");
+      if (pre) setCustomerId(pre);
+    })();
+  }, [supabase]);
+
+  const [customer, setCustomer] = useState<any>(null);
+  useEffect(() => {
+    if (!customerId) { setCustomer(null); return; }
+    supabase.from("customers").select("*").eq("id", customerId).single().then(({ data }) => setCustomer(data));
+    supabase.from("soa_statements").select("*, profiles(full_name)").eq("customer_id", customerId).order("created_at", { ascending: false }).limit(10)
+      .then(({ data }) => setHistory(data ?? []));
+  }, [supabase, customerId]);
+
+  useEffect(() => {
+    if (!customerId || !uploadId) { setItems([]); return; }
+    setLoading(true);
+    fetchAll((f, t) => supabase.from("invoice_aging")
+      .select("id, transaction_type, invoice_date, invoice_number, due_date, days_outstanding, aging_bucket, amount, balance")
+      .eq("upload_id", uploadId).eq("customer_id", customerId).neq("balance", 0)
+      .order("invoice_date").order("invoice_number").range(f, t))
+      .then(setItems).catch((e) => setMessage({ kind: "error", text: e.message })).finally(() => setLoading(false));
+  }, [supabase, customerId, uploadId]);
+
+  const upload = uploads.find((u) => u.upload_id === uploadId);
+  const cutoff = upload?.as_of_date ?? todayISO();
+  const totals = useMemo(() => {
+    const charges = items.filter((i) => n(i.balance) > 0).reduce((s, i) => s + n(i.balance), 0);
+    const credits = items.filter((i) => n(i.balance) < 0).reduce((s, i) => s + n(i.balance), 0);
+    const aging = Object.fromEntries(BUCKETS.map((b) => [b.key, items.filter((i) => n(i.balance) > 0 && i.aging_bucket === b.key).reduce((s, i) => s + n(i.balance), 0)]));
+    return { charges, credits, net: charges + credits, aging };
+  }, [items]);
+
+  const companyName = company?.company_name && company.company_name !== "Your Company" ? company.company_name : "";
+  // Bill to = corporate name, with "Account: <company / branch name>" underneath; the code shows on the right.
+  const corporate = customer?.registered_name?.trim() || "";
+  const customerName = corporate || customer?.name || "";
+  const emailName = corporate && customer?.name && corporate.toLowerCase() !== customer.name.toLowerCase() ? `${corporate} (${customer.name})` : customerName;
+
+  // Refill the email whenever the template, customer or amounts change.
+  useEffect(() => {
+    if (!customer) return;
+    const t = SOA_TEMPLATES.find((x) => x.key === templateKey)!;
+    const values = {
+      "Customer Name": emailName, "Cutoff Date": fmtDate(cutoff), "Amount Due": money(totals.net),
+      "Sender Name": me.name || "", "Company Name": companyName,
+    };
+    setEmail({
+      to: customer.email ?? "", cc: customer.cc_emails ?? "",
+      subject: fillTemplate(t.subject, values),
+      body: fillTemplate(t.body, values).replace(/\n\n\n+/g, "\n\n").replace(/\n+$/, ""),
+    });
+  }, [templateKey, customer, emailName, cutoff, totals.net, me.name, companyName]);
+
+  async function log(action: string, withEmail = false) {
+    if (!customer) return;
+    const { error } = await supabase.from("soa_statements").insert({
+      customer_id: customer.id, upload_id: uploadId || null, as_of_date: cutoff, net_balance: Math.round(totals.net * 100) / 100,
+      open_items: items.length, action, template: withEmail ? templateKey : null,
+      email_to: withEmail ? email.to : null, email_cc: withEmail ? email.cc : null,
+      subject: withEmail ? email.subject : null, body: withEmail ? email.body : null, generated_by: me.id,
+    });
+    if (!error) {
+      const { data } = await supabase.from("soa_statements").select("*, profiles(full_name)").eq("customer_id", customer.id).order("created_at", { ascending: false }).limit(10);
+      setHistory(data ?? []);
+    }
+  }
+
+  function printSOA() {
+    const old = document.title;
+    document.title = `SOA ${customer?.customer_code ?? ""} ${cutoff}`; // becomes the PDF file name
+    log("Printed");
+    window.print();
+    setTimeout(() => (document.title = old), 500);
+  }
+
+  async function copyEmail() {
+    await navigator.clipboard.writeText(`To: ${email.to}\nCc: ${email.cc}\nSubject: ${email.subject}\n\n${email.body}`);
+    setCopied(true); setTimeout(() => setCopied(false), 1500);
+    log("Email drafted", true);
+  }
+
+  function openMail() {
+    const q = new URLSearchParams();
+    if (email.cc) q.set("cc", email.cc);
+    q.set("subject", email.subject);
+    q.set("body", email.body);
+    log("Email opened", true);
+    window.location.href = `mailto:${encodeURIComponent(email.to).replace(/%40/g, "@").replace(/%2C/g, ",")}?${q.toString().replace(/\+/g, "%20")}`;
+  }
+
+  const missing = customer ? [!customer.registered_name && "corporate name (Bill to)", !customer.email && "email", !customer.address && "address", !customer.tin && "TIN"].filter(Boolean) : [];
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Controls */}
+      <div className="no-print card p-4 grid grid-cols-1 md:grid-cols-3 gap-2.5 items-end">
+        <div className="md:col-span-2">
+          <Field label="Customer">
+            <select className="input" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+              <option value="">Choose a customer…</option>
+              {customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.customer_code} {c.name}{n(c.open_items) ? ` — ${peso(c.net_balance, 0)}` : ""}</option>)}
+            </select>
+          </Field>
+        </div>
+        <Field label="Cutoff (NetSuite aging as of)">
+          <select className="input" value={uploadId} onChange={(e) => setUploadId(e.target.value)}>
+            {uploads.map((u) => <option key={u.upload_id} value={u.upload_id}>{fmtDate(u.as_of_date)} — {u.reporting_month} {u.reporting_year}</option>)}
+          </select>
+        </Field>
+      </div>
+
+      <Notice message={message} onClose={() => setMessage(null)} />
+
+      {!customerId && <div className="no-print card p-8 text-center text-sm" style={{ color: "var(--sub)" }}>Choose a customer to prepare their Statement of Account.</div>}
+
+      {customer && (
+        <div className="grid grid-cols-1 xl:grid-cols-[1fr_420px] gap-4 items-start">
+          {/* ---------- SOA document ---------- */}
+          <div>
+            <div className="no-print flex flex-wrap gap-2 mb-2.5">
+              <button onClick={printSOA} disabled={loading} className="btn-accent"><Printer size={14} /> Print / Save as PDF</button>
+              <Link href={`/dashboard/customers/${customer.id}`} className="btn-ghost">Customer profile</Link>
+            </div>
+            {missing.length > 0 && (
+              <div className="no-print text-xs rounded-lg p-2.5 mb-2.5 bg-amber-50 text-amber-700 flex gap-1.5">
+                <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+                Customer {missing.join(", ")} missing — add in <Link href={`/dashboard/customers/${customer.id}`} className="underline">Customer profile → Edit</Link>.
+              </div>
+            )}
+            {!companyName && (
+              <div className="no-print text-xs rounded-lg p-2.5 mb-2.5 bg-amber-50 text-amber-700">Your company name and address aren't set — add them in <Link href="/dashboard/settings" className="underline">Settings → Company</Link>.</div>
+            )}
+
+            <div className="soa-paper bg-white text-black rounded-xl p-6 md:p-8 shadow-sm" style={{ color: "#111", background: "#fff" }}>
+              <div className="flex justify-between gap-6 border-b-2 border-black pb-3 mb-4">
+                <div>
+                  <div className="text-lg font-bold uppercase">{companyName || "Company name"}</div>
+                  {company?.address && <div className="text-xs">{company.address}</div>}
+                  <div className="text-xs">{[company?.phone, company?.contact_email].filter(Boolean).join(" · ")}</div>
+                  {company?.tin && <div className="text-xs">TIN: {company.tin}</div>}
+                </div>
+                <div className="text-right">
+                  <div className="text-xl font-bold tracking-wide">STATEMENT OF ACCOUNT</div>
+                  <div className="text-xs mt-1">Statement date: <b>{fmtDate(todayISO())}</b></div>
+                  <div className="text-xs">Cutoff: <b>As of {fmtDate(cutoff)}</b></div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-6 text-xs mb-4">
+                <div>
+                  <div className="font-bold uppercase text-[10px] text-gray-500">Bill to</div>
+                  <div className="font-bold text-sm">{customerName}</div>
+                  <div>Account: <b>{customer.name}</b></div>
+                  {customer.address && <div>{customer.address}</div>}
+                  {customer.tin && <div>TIN: {customer.tin}</div>}
+                  {(customer.accounting_contact || customer.contact_person) && <div>Attention: {customer.accounting_contact || customer.contact_person}</div>}
+                </div>
+                <div className="text-right">
+                  <div>Customer code: <b>{customer.customer_code}</b></div>
+                  {customer.payment_terms && <div>Terms: {customer.payment_terms}</div>}
+                  <div className="mt-2 inline-block border-2 border-black px-3 py-1.5 text-left">
+                    <div className="text-[10px] uppercase">Amount due</div>
+                    <div className="text-lg font-bold">{money(totals.net)}</div>
+                  </div>
+                </div>
+              </div>
+
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="border-y border-black">
+                    <th className="text-left py-1.5 pr-2">Date</th><th className="text-left py-1.5 pr-2">Type</th><th className="text-left py-1.5 pr-2">Document No.</th>
+                    <th className="text-left py-1.5 pr-2">Due Date</th><th className="text-right py-1.5 pr-2">Days</th>
+                    <th className="text-right py-1.5 pr-2">Original Amount</th><th className="text-right py-1.5">Balance</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading && <tr><td colSpan={7} className="py-4 text-center">Loading…</td></tr>}
+                  {!loading && items.length === 0 && <tr><td colSpan={7} className="py-4 text-center">No open items as of {fmtDate(cutoff)}.</td></tr>}
+                  {items.map((i) => (
+                    <tr key={i.id} className="border-b border-gray-200">
+                      <td className="py-1 pr-2 whitespace-nowrap">{fmtDate(i.invoice_date)}</td>
+                      <td className="py-1 pr-2">{i.transaction_type ?? "Invoice"}</td>
+                      <td className="py-1 pr-2">{i.invoice_number}</td>
+                      <td className="py-1 pr-2 whitespace-nowrap">{fmtDate(i.due_date)}</td>
+                      <td className="py-1 pr-2 text-right">{n(i.balance) > 0 && i.days_outstanding > 0 ? i.days_outstanding : "—"}</td>
+                      <td className="py-1 pr-2 text-right whitespace-nowrap">{money(i.amount)}</td>
+                      <td className="py-1 text-right whitespace-nowrap font-semibold">{money(i.balance)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div className="flex justify-end mt-3">
+                <table className="text-xs w-72">
+                  <tbody>
+                    <tr><td className="py-0.5">Total open charges</td><td className="text-right">{money(totals.charges)}</td></tr>
+                    <tr><td className="py-0.5">Less: unapplied payments / credits</td><td className="text-right">{money(totals.credits)}</td></tr>
+                    <tr className="border-t-2 border-black font-bold text-sm"><td className="py-1">AMOUNT DUE</td><td className="text-right">{money(totals.net)}</td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="mt-4">
+                <div className="font-bold uppercase text-[10px] text-gray-500 mb-1">Aging of open charges</div>
+                <table className="w-full text-xs border border-gray-300">
+                  <thead><tr className="bg-gray-100">{BUCKETS.map((b) => <th key={b.key} className="py-1 px-1 text-center border border-gray-300">{b.label}</th>)}<th className="py-1 px-1 border border-gray-300">Total</th></tr></thead>
+                  <tbody><tr>{BUCKETS.map((b) => <td key={b.key} className="py-1 px-1 text-center border border-gray-300 whitespace-nowrap">{money(totals.aging[b.key])}</td>)}<td className="py-1 px-1 text-center border border-gray-300 font-bold whitespace-nowrap">{money(totals.charges)}</td></tr></tbody>
+                </table>
+              </div>
+
+              <p className="text-[11px] mt-4 leading-snug">{company?.soa_note || DEFAULT_SOA_NOTE}</p>
+
+              <div className="grid grid-cols-2 gap-10 mt-8 text-xs">
+                <div><div className="border-t border-black pt-1">Prepared by{me.name ? `: ${me.name}` : ""}</div><div className="text-gray-500">Accounts Receivable Department</div></div>
+                <div><div className="border-t border-black pt-1">Received / confirmed by (signature over printed name, date)</div></div>
+              </div>
+            </div>
+          </div>
+
+          {/* ---------- Email draft ---------- */}
+          <div className="no-print flex flex-col gap-4">
+            <div className="card p-4 flex flex-col gap-2.5">
+              <div className="flex items-center gap-2"><Mail size={16} style={{ color: "var(--accent)" }} /><div className="font-display text-lg font-bold">Draft email</div></div>
+              <Field label="Template">
+                <select className="input" value={templateKey} onChange={(e) => setTemplateKey(e.target.value)}>
+                  {SOA_TEMPLATES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+                </select>
+              </Field>
+              <Field label="To"><input className="input" value={email.to} onChange={(e) => setEmail({ ...email, to: e.target.value })} placeholder="customer@email.com" /></Field>
+              <Field label="CC"><input className="input" value={email.cc} onChange={(e) => setEmail({ ...email, cc: e.target.value })} /></Field>
+              <Field label="Subject"><input className="input" value={email.subject} onChange={(e) => setEmail({ ...email, subject: e.target.value })} /></Field>
+              <Field label="Message"><textarea className="input min-h-[300px] leading-relaxed" value={email.body} onChange={(e) => setEmail({ ...email, body: e.target.value })} /></Field>
+              <div className="text-[11px]" style={{ color: "var(--faint)" }}>
+                Attachment: save the SOA as PDF with <b>Print / Save as PDF</b> (file name SOA {customer.customer_code} {cutoff}.pdf), then attach it in your email.
+              </div>
+              <div className="flex gap-2">
+                <button onClick={openMail} disabled={!email.to} className="btn-accent flex-1" title={email.to ? "" : "Add the customer's email first"}><Mail size={14} /> Open in email app</button>
+                <button onClick={copyEmail} className="btn-ghost">{copied ? <Check size={14} /> : <Copy size={14} />} {copied ? "Copied" : "Copy"}</button>
+              </div>
+            </div>
+
+            <div className="card p-4">
+              <div className="flex items-center gap-2 mb-2"><History size={15} /><div className="font-semibold text-sm">SOA history</div></div>
+              {history.length === 0 && <div className="text-xs" style={{ color: "var(--faint)" }}>No SOA printed or emailed yet.</div>}
+              {history.map((h) => (
+                <div key={h.id} className="text-xs py-1.5 border-b last:border-0" style={{ borderColor: "var(--line)" }}>
+                  <div className="flex justify-between"><b>{h.action}</b><span style={{ color: "var(--faint)" }}>{new Date(h.created_at).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" })}</span></div>
+                  <div style={{ color: "var(--sub)" }}>As of {fmtDate(h.as_of_date)} · {money(h.net_balance)}{h.email_to ? ` · to ${h.email_to}` : ""} · {h.profiles?.full_name ?? ""}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
