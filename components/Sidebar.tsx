@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Upload, Users, FileText, PhoneCall, BarChart3,
-  Search, Settings, Menu, X, ScrollText, Wallet, PiggyBank, Receipt, ArrowLeftRight, Scale, FolderOpen,
+  Search, Settings, Menu, X, ScrollText, Wallet, PiggyBank, Receipt, ArrowLeftRight, Scale, FolderOpen, Landmark, Building, ListChecks, FileUp,
 } from "lucide-react";
 
 // Grouped like the blueprint.
@@ -25,6 +25,15 @@ export const NAV_GROUPS = [
       { href: "/dashboard/collections", label: "Collection Monitoring", icon: PhoneCall },
       { href: "/dashboard/soa", label: "Statement of Account", icon: ScrollText },
       { href: "/dashboard/payments", label: "Payments", icon: Wallet },
+    ],
+  },
+  {
+    title: "Bank Reconciliation",
+    items: [
+      { href: "/dashboard/bank", label: "Bank Rec Dashboard", icon: Landmark },
+      { href: "/dashboard/bank/accounts", label: "Bank Accounts", icon: Building },
+      { href: "/dashboard/bank/import", label: "Import Files", icon: FileUp },
+      { href: "/dashboard/bank/transactions", label: "Bank & Book Lines", icon: ListChecks },
     ],
   },
   {
@@ -63,7 +72,7 @@ function NavLinks({ pathname }: { pathname: string }) {
         <div key={g.title} className="mb-4">
           <div className="text-[11px] font-semibold text-white/40 px-3 mb-1.5">{g.title}</div>
           {g.items.map(({ href, label, icon: Icon }) => {
-            const active = href === "/dashboard" ? pathname === href : pathname.startsWith(href);
+            const active = href === "/dashboard" || href === "/dashboard/bank" ? pathname === href : pathname.startsWith(href);
             return (
               <Link
                 key={href}

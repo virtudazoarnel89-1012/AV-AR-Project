@@ -253,3 +253,18 @@ Database: `supabase/stage8_all_phases.sql` (already applied to the live project)
 
 ### Live backgrounds
 Palette button (top bar) → **Live background**: Off, Aurora lake, or Milky Way and fireflies, with **Subtle** or **Lively**. Saved per device. Drawn live with WebGL (no video files), at reduced resolution to save battery; pauses when the tab is hidden, holds a still frame if the device asks for reduced motion, and never prints.
+
+## AV Bank Reconciliation (module inside AV-AR)
+
+Same login, roles and database as AV-AR. Menu: **Bank Reconciliation → Bank Rec Dashboard / Bank Accounts**.
+
+| Phase | Status |
+|---|---|
+| 1 · Database + dashboard + bank accounts | ✅ `supabase/stage9_bank_recon_foundation.sql` (applied live) |
+| 2 · Excel / CSV import (bank statement + book records, column mapping, duplicate-file and duplicate-line checks) | ✅ **Import Files** and **Bank & Book Lines** pages (tested with a BPI BizLink Transaction History Report) |
+| 3 · Matching engine (exact, reference, date tolerance, fuzzy description, partial, many-to-one, one-to-many, confidence scores; never auto-confirms) | next |
+| 4 · Exceptions + reconciliation workspace (approve / reject / manual match, remarks, status, preparer → admin approval) | |
+| 5 · Reports (bank reconciliation statement, matched, unmatched, discrepancy, duplicate, monthly summary) in Excel and PDF | |
+| 6 · Security review · 7 · Testing with real files and deployment | |
+
+Controls built into the database: imported lines can't be edited or deleted (imports are voided, not deleted), the same file can't be imported twice, only admins approve, approved reconciliations are locked (self-approval allowed but flagged), and every change goes to `bank_audit_log`.

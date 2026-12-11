@@ -10,8 +10,9 @@ export type SheetTable = { sheetName: string; headerRow: number; headers: string
 export const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 // Read every sheet; pick the heading row as the first row (in the top 40) that matches the most aliases.
-export function readTables(data: ArrayBuffer, fields: FieldSpec[]): SheetTable[] {
-  const wb = XLSX.read(data, { type: "array", cellDates: true });
+// rawText: keep CSV cells as typed text (so "04/12/2026" isn't turned into a date before the user picks day/month order)
+export function readTables(data: ArrayBuffer, fields: FieldSpec[], opts: { rawText?: boolean } = {}): SheetTable[] {
+  const wb = XLSX.read(data, { type: "array", cellDates: !opts.rawText, raw: !!opts.rawText });
   const allAliases = new Set(fields.flatMap((f) => [norm(f.label), ...f.aliases.map(norm)]));
   const out: SheetTable[] = [];
   for (const name of wb.SheetNames) {
