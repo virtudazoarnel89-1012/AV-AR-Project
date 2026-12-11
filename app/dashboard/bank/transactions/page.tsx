@@ -51,20 +51,20 @@ export default function BankTransactionsPage() {
   }, [supabase, acctId, side, status, from, to]);
   useEffect(() => { load(); }, [load]);
 
-  const shown = useMemo(() => { const s = q.trim().toLowerCase(); return s ? rows.filter((r) => [r.reference, r.description, r.remarks, String(Math.abs(r.amount))].some((v) => String(v ?? "").toLowerCase().includes(s))) : rows; }, [rows, q]);
+  const shown = useMemo(() => { const s = q.trim().toLowerCase(); return s ? rows.filter((r) => [r.reference, r.description, r.memo, r.remarks, r.auto_note, String(Math.abs(r.amount))].some((v) => String(v ?? "").toLowerCase().includes(s))) : rows; }, [rows, q]);
   const sum = (src: string, sign: number) => shown.filter((r) => r.source === src && Math.sign(r.amount) === sign).reduce((s, r) => s + Number(r.amount), 0);
   const acct = accounts.find((a) => a.id === acctId);
 
   async function saveEdit() {
-    const { error } = await supabase.from("bank_transactions").update({ category: edit.category || null, resolution: edit.resolution, remarks: edit.remarks?.trim() || null }).eq("id", edit.id);
+    const { error } = await supabase.from("bank_transactions").update({ category: edit.category || null, category_auto: false, resolution: edit.resolution, remarks: edit.remarks?.trim() || null }).eq("id", edit.id);
     if (error) { setMessage({ kind: "error", text: error.message.includes("row-level") ? "Only admins and AR specialists can add remarks." : error.message }); return; }
     setEdit(null); setMessage({ kind: "ok", text: "Saved." }); load();
   }
 
   function exportExcel() {
-    const cols = [{ header: "Side", key: "side" }, { header: "Date", key: "date" }, { header: "Reference", key: "reference", width: 22 }, { header: "Description", key: "description", width: 40 },
+    const cols = [{ header: "Side", key: "side" }, { header: "Date", key: "date" }, { header: "Reference", key: "reference", width: 22 }, { header: "Description", key: "description", width: 40 }, { header: "Memo", key: "memo", width: 40 },
       { header: "Debit", key: "debit", money: true }, { header: "Credit", key: "credit", money: true }, { header: "Cash effect", key: "amount", money: true },
-      { header: "Running balance", key: "running_balance", money: true }, { header: "Status", key: "status" }, { header: "Category", key: "category" }, { header: "Resolution", key: "resolution" }, { header: "Remarks", key: "remarks", width: 40 }];
+      { header: "Running balance", key: "running_balance", money: true }, { header: "Status", key: "status" }, { header: "Category", key: "category" }, { header: "Resolution", key: "resolution" }, { header: "Remarks", key: "remarks", width: 40 }, { header: "System note", key: "auto_note", width: 60 }];
     downloadWorkbook(`Bank transactions ${acct?.name ?? ""} ${from} to ${to}.xlsx`, [{ sheetName: "Transactions",
       titleLines: ["AV Bank Reconciliation — transactions", acct ? acctLabel(acct) : "", `${fmtDate(from)} – ${fmtDate(to)}`],
       columns: cols, rows: shown.map((r) => ({ ...r, side: r.source === "bank" ? "Bank" : "Books", date: fmtDate(r.txn_date), debit: Number(r.debit), credit: Number(r.credit), amount: Number(r.amount), running_balance: r.running_balance === null ? "" : Number(r.running_balance) })) }]);
@@ -107,11 +107,12 @@ export default function BankTransactionsPage() {
                 <td className="p-3"><Badge className={r.source === "bank" ? "bg-sky-50 text-sky-700" : "bg-violet-50 text-violet-700"}>{r.source === "bank" ? "Bank" : "Books"}</Badge></td>
                 <td className="p-3 whitespace-nowrap">{fmtDate(r.txn_date)}</td>
                 <td className="p-3">{r.reference ?? "—"}</td>
-                <td className="p-3 max-w-[280px]">{r.description ?? "—"}</td>
+                <td className="p-3 max-w-[280px]">{r.description ?? "—"}{r.memo && <div className="text-xs" style={{ color: "var(--faint)" }}>Memo: {r.memo}</div>}</td>
                 <td className={`p-3 text-right font-semibold whitespace-nowrap ${r.amount < 0 ? "text-red-600" : "text-emerald-600"}`}>{money(r.amount, acct?.currency)}</td>
                 <td className="p-3 text-right whitespace-nowrap">{r.running_balance === null ? "" : money(r.running_balance, acct?.currency)}</td>
                 <td className="p-3"><Badge className={STATUS_STYLE[r.status]}>{r.status}</Badge></td>
-                <td className="p-3 text-xs">{r.category && <b className="text-amber-700">{r.category}</b>}{r.category && r.resolution !== "Open" ? ` · ${r.resolution}` : ""}<div style={{ color: "var(--sub)" }}>{r.remarks}</div></td>
+                <td className="p-3 text-xs max-w-[320px]">{r.category && <b className="text-amber-700">{r.category}{r.category_auto ? " (suggested)" : ""}</b>}{r.category && r.resolution !== "Open" ? ` · ${r.resolution}` : ""}
+                  {r.remarks && <div style={{ color: "var(--text)" }}>{r.remarks}</div>}{r.auto_note && <div style={{ color: "var(--sub)" }}>Note: {r.auto_note}</div>}</td>
                 <td className="p-3"><button onClick={() => setEdit({ ...r })} className="p-1.5 border rounded-md" style={{ borderColor: "var(--line)" }} title="Category / remarks"><MessageSquare size={14} /></button></td>
               </tr>
             ))}
@@ -122,7 +123,8 @@ export default function BankTransactionsPage() {
 
       {edit && (
         <Modal title="Category and remarks" onClose={() => setEdit(null)}>
-          <div className="text-xs" style={{ color: "var(--sub)" }}>{edit.source === "bank" ? "Bank" : "Books"} · {fmtDate(edit.txn_date)} · {edit.reference ?? ""} · <b>{money(edit.amount)}</b><div>{edit.description}</div></div>
+          <div className="text-xs" style={{ color: "var(--sub)" }}>{edit.source === "bank" ? "Bank" : "Books"} · {fmtDate(edit.txn_date)} · {edit.reference ?? ""} · <b>{money(edit.amount)}</b><div>{edit.description}</div>{edit.memo && <div>Memo: {edit.memo}</div>}</div>
+          {edit.auto_note && <div className="text-xs rounded-lg p-2" style={{ background: "var(--muted)" }}><b>System note:</b> {edit.auto_note}</div>}
           <Field label="Category"><select className="input" value={edit.category ?? ""} onChange={(e) => setEdit({ ...edit, category: e.target.value })}><option value="">— none —</option>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></Field>
           <Field label="Resolution"><select className="input" value={edit.resolution} onChange={(e) => setEdit({ ...edit, resolution: e.target.value })}><option>Open</option><option>Investigating</option><option>Resolved</option></select></Field>
           <Field label="Investigation remarks"><textarea className="input min-h-[80px]" value={edit.remarks ?? ""} onChange={(e) => setEdit({ ...edit, remarks: e.target.value })} /></Field>

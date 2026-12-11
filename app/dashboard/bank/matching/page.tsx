@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { fetchAll, fmtDate, todayISO } from "@/lib/fetch-all";
-import { runMatching, DEFAULT_OPTIONS, type MLine } from "@/lib/bank-match";
+import { runMatching, analyzeUnmatched, DEFAULT_OPTIONS, type MLine } from "@/lib/bank-match";
 import { acctLabel, money, type BankAccount } from "@/lib/bank";
 import { Notice, Badge, Stat, Field } from "@/components/ui";
 import { Play, Check, X, Undo2 } from "lucide-react";
@@ -44,7 +44,7 @@ export default function BankMatchingPage() {
     try {
       const [m, u] = await Promise.all([
         fetchAll((f, t) => supabase.from("bank_matches")
-          .select("*, bank_match_items(bank_transactions(id, source, txn_date, reference, description, amount))")
+          .select("*, bank_match_items(bank_transactions(id, source, txn_date, reference, description, memo, amount))")
           .eq("bank_account_id", acctId).eq("status", status).order("confidence", { ascending: false }).order("created_at").range(f, t)),
         supabase.from("bank_transactions").select("id", { count: "exact", head: true }).eq("bank_account_id", acctId).eq("status", "Unmatched"),
       ]);
@@ -61,9 +61,12 @@ export default function BankMatchingPage() {
       const { error: de } = await supabase.from("bank_matches").delete().eq("bank_account_id", acct.id).eq("status", "Suggested");
       if (de) throw new Error(de.message.includes("row-level") ? "Only admins and AR specialists can run matching." : de.message);
       await supabase.from("bank_transactions").update({ status: "Unmatched" }).eq("bank_account_id", acct.id).eq("status", "Suggested");
+      // clear the engine's previous notes and auto-categories (your own categories and remarks are kept)
+      await supabase.from("bank_transactions").update({ auto_note: null }).eq("bank_account_id", acct.id).eq("status", "Unmatched").not("auto_note", "is", null);
+      await supabase.from("bank_transactions").update({ category: null, category_auto: false }).eq("bank_account_id", acct.id).eq("status", "Unmatched").eq("category_auto", true).eq("resolution", "Open");
 
       setBusy("Reading unmatched lines…");
-      const lines = await fetchAll((f, t) => supabase.from("bank_transactions").select("id, source, txn_date, amount, reference, description")
+      const lines = await fetchAll((f, t) => supabase.from("bank_transactions").select("id, source, txn_date, amount, reference, description, memo, category")
         .eq("bank_account_id", acct.id).eq("status", "Unmatched").gte("txn_date", from).lte("txn_date", to).order("txn_date").order("id").range(f, t)) as MLine[];
       const bank = lines.filter((l) => l.source === "bank"), book = lines.filter((l) => l.source === "book");
       if (!bank.length || !book.length) { setMessage({ kind: "error", text: `Nothing to match: ${bank.length} unmatched bank line(s) and ${book.length} unmatched book line(s) in these dates. Import both sides first.` }); setBusy(null); load(); return; }
@@ -81,7 +84,7 @@ export default function BankMatchingPage() {
         setBusy(`Saving suggestions ${saved + part.length} of ${sugg.length}…`);
         const { data: ins, error } = await supabase.from("bank_matches").insert(part.map((s) => ({
           bank_account_id: acct.id, match_type: s.match_type, confidence: s.confidence, bank_total: s.bank_total, book_total: s.book_total,
-          difference: s.difference, reason: s.reason, status: "Suggested", created_by: user?.id ?? null,
+          difference: s.difference, reason: s.reason, auto_note: s.auto_note, status: "Suggested", created_by: user?.id ?? null,
         }))).select("id");
         if (error) throw new Error(error.message);
         const items = part.flatMap((s, i) => [...s.bankIds, ...s.bookIds].map((tid) => ({ match_id: ins![i].id, transaction_id: tid })));
@@ -90,6 +93,15 @@ export default function BankMatchingPage() {
         saved += part.length;
       }
       const used = new Set(sugg.flatMap((s) => [...s.bankIds, ...s.bookIds]));
+      // notes + suggested categories for lines with no match
+      const left = lines.filter((l) => !used.has(l.id));
+      const notes = analyzeUnmatched(left, to, tol);
+      const hasCat = new Set((left as any[]).filter((l) => l.category).map((l) => l.id));
+      for (let i = 0; i < notes.length; i += 20) {
+        setBusy(`Writing notes for unmatched lines ${Math.min(i + 20, notes.length)} of ${notes.length}…`);
+        await Promise.all(notes.slice(i, i + 20).map((n) => supabase.from("bank_transactions")
+          .update(hasCat.has(n.id) ? { auto_note: n.note } : { auto_note: n.note, category: n.category, category_auto: !!n.category }).eq("id", n.id)));
+      }
       setMessage({ kind: "ok", text: `${sugg.length} suggested match(es). ${bank.filter((b) => !used.has(b.id)).length} bank and ${book.filter((b) => !used.has(b.id)).length} book line(s) had no match — they go to Exceptions. Nothing is confirmed until you approve it.` });
       setStatus("Suggested"); load();
     } catch (e: any) { setMessage({ kind: "error", text: e.message }); }
@@ -182,13 +194,15 @@ export default function BankMatchingPage() {
                     <div className="text-[11px] font-bold uppercase tracking-wider mb-1" style={{ color: "var(--sub)" }}>{s === "bank" ? "Bank statement" : "Books"} · {money(s === "bank" ? m.bank_total : m.book_total, acct?.currency)}</div>
                     {side(s).map((l: any) => (
                       <div key={l.id} className="flex justify-between gap-2 text-xs py-0.5">
-                        <span className="min-w-0 truncate">{fmtDate(l.txn_date)} · {l.reference ?? "—"} · <span style={{ color: "var(--sub)" }}>{l.description}</span></span>
+                        <span className="min-w-0">{fmtDate(l.txn_date)} · {l.reference ?? "—"} · <span style={{ color: "var(--sub)" }}>{l.description}</span>
+                          {l.memo && <span className="block text-[11px]" style={{ color: "var(--faint)" }}>Memo: {l.memo}</span>}</span>
                         <b className={`whitespace-nowrap ${l.amount < 0 ? "text-red-600" : "text-emerald-600"}`}>{money(l.amount, acct?.currency)}</b>
                       </div>
                     ))}
                   </div>
                 ))}
               </div>
+              {m.auto_note && <div className="text-xs mt-2 rounded-lg p-2" style={{ background: "var(--muted)" }}><b>Note:</b> {m.auto_note}</div>}
               {m.decided_at && <div className="text-[11px] mt-1.5" style={{ color: "var(--faint)" }}>{m.status} on {new Date(m.decided_at).toLocaleString("en-PH")}</div>}
             </div>
           );

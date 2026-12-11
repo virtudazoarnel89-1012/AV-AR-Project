@@ -123,7 +123,7 @@ export default function BankImportPage() {
       if (ie) throw new Error(ie.message.includes("uq_bank_import_file") ? "This exact file was already imported for this account." : ie.message.includes("row-level") ? "Only admins and AR specialists can import files." : ie.message);
       const recs = toImport.map((p) => ({
         bank_account_id: acct.id, import_id: imp.id, source: side, row_no: p.l.row_no, txn_date: p.l.txn_date, reference: p.l.reference,
-        description: p.l.description, debit: p.l.debit, credit: p.l.credit, amount: p.l.amount, running_balance: p.l.running_balance,
+        description: p.l.description, memo: p.l.memo, debit: p.l.debit, credit: p.l.credit, amount: p.l.amount, running_balance: p.l.running_balance,
         dup_key: p.l.dup_key, raw: p.l.raw, category: p.state === "repeat" ? "Duplicate" : null,
       }));
       for (let i = 0; i < recs.length; i += 500) {
@@ -232,10 +232,10 @@ export default function BankImportPage() {
               {built.skipped.length > 0 && <div className="text-xs" style={{ color: "var(--sub)" }}>{built.skipped.length} row(s) without a valid date or amount were ignored (e.g. headings, totals, blank lines).</div>}
               <div className="overflow-auto border rounded-lg" style={{ borderColor: "var(--line)" }}>
                 <table className="w-full min-w-[820px] text-xs">
-                  <thead><tr style={{ color: "var(--sub)" }}><th className="p-2 text-left">Date</th><th className="p-2 text-left">Reference</th><th className="p-2 text-left">Description</th><th className="p-2 text-right">Debit</th><th className="p-2 text-right">Credit</th><th className="p-2 text-right">Cash effect</th><th className="p-2 text-left">Status</th></tr></thead>
+                  <thead><tr style={{ color: "var(--sub)" }}><th className="p-2 text-left">Date</th><th className="p-2 text-left">Reference</th><th className="p-2 text-left">Description</th><th className="p-2 text-left">Memo</th><th className="p-2 text-right">Debit</th><th className="p-2 text-right">Credit</th><th className="p-2 text-right">Cash effect</th><th className="p-2 text-left">Status</th></tr></thead>
                   <tbody>{plan.slice(0, 12).map(({ l, state }, i) => (
                     <tr key={i} className={`border-t ${state === "already" ? "opacity-50" : ""}`} style={{ borderColor: "var(--line)" }}>
-                      <td className="p-2 whitespace-nowrap">{fmtDate(l.txn_date)}</td><td className="p-2">{l.reference}</td><td className="p-2 max-w-[260px] truncate">{l.description}</td>
+                      <td className="p-2 whitespace-nowrap">{fmtDate(l.txn_date)}</td><td className="p-2">{l.reference}</td><td className="p-2 max-w-[220px] truncate">{l.description}</td><td className="p-2 max-w-[220px] truncate" title={l.memo ?? ""}>{l.memo}</td>
                       <td className="p-2 text-right">{l.debit ? money(l.debit) : ""}</td><td className="p-2 text-right">{l.credit ? money(l.credit) : ""}</td>
                       <td className={`p-2 text-right font-semibold ${l.amount < 0 ? "text-red-600" : "text-emerald-600"}`}>{money(l.amount)}</td>
                       <td className="p-2">{state === "already" ? "Already imported" : state === "repeat" ? <span className="text-amber-700">Repeated in file — flagged</span> : "New"}</td>

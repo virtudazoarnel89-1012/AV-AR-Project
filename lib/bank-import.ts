@@ -13,7 +13,8 @@ export const BANK_FIELDS: FieldSpec[] = [
   { key: "date", label: "Date", aliases: ["transaction date", "txn date", "posting date", "value date", "trans date"], required: true },
   { key: "reference", label: "Check Number", aliases: ["reference", "reference no", "ref no", "ref", "check no", "cheque number", "cheque no", "document number", "instrument no"] },
   { key: "reference2", label: "SBA Reference No.", aliases: ["sba reference no", "reference 2", "bank reference", "confirmation no", "transaction reference", "trace no"] },
-  { key: "description", label: "Transaction Description", aliases: ["description", "particulars", "details", "narration", "remarks", "memo"] },
+  { key: "memo", label: "Memo", aliases: ["remarks", "additional details", "additional information", "notes", "beneficiary", "remitter", "payor"] },
+  { key: "description", label: "Transaction Description", aliases: ["description", "particulars", "details", "narration"] },
   { key: "debit", label: "Debit", aliases: ["withdrawal", "withdrawals", "debit amount", "dr", "money out"] },
   { key: "credit", label: "Credit", aliases: ["deposit", "deposits", "credit amount", "cr", "money in"] },
   { key: "amount", label: "Amount", aliases: ["net amount", "transaction amount"] },
@@ -22,8 +23,9 @@ export const BANK_FIELDS: FieldSpec[] = [
 export const BOOK_FIELDS: FieldSpec[] = [
   { key: "date", label: "Date", aliases: ["transaction date", "posting date", "trandate", "gl date", "document date"], required: true },
   { key: "reference", label: "Document Number", aliases: ["number", "doc no", "document no", "reference", "ref no", "check no", "check number", "voucher no", "or no", "cv no"] },
-  { key: "reference2", label: "Reference 2", aliases: ["transaction number", "internal id", "payee check no", "entity"] },
-  { key: "description", label: "Memo", aliases: ["description", "name", "payee", "particulars", "remarks", "memo main", "explanation"] },
+  { key: "reference2", label: "Reference 2", aliases: ["transaction number", "internal id", "payee check no", "deposit no", "deposit number"] },
+  { key: "memo", label: "Memo", aliases: ["memo main", "line memo", "memo (main)", "remarks", "notes", "explanation"] },
+  { key: "description", label: "Name", aliases: ["description", "payee", "customer", "vendor", "entity", "particulars"] },
   { key: "debit", label: "Debit", aliases: ["debit amount", "dr", "amount debit"] },
   { key: "credit", label: "Credit", aliases: ["credit amount", "cr", "amount credit"] },
   { key: "amount", label: "Amount", aliases: ["net amount", "amount foreign currency"] },
@@ -31,7 +33,7 @@ export const BOOK_FIELDS: FieldSpec[] = [
 ];
 
 export type Line = {
-  row_no: number; txn_date: string; reference: string | null; description: string | null;
+  row_no: number; txn_date: string; reference: string | null; description: string | null; memo: string | null;
   debit: number; credit: number; amount: number; running_balance: number | null; dup_key: string; raw: Record<string, unknown>;
 };
 
@@ -83,7 +85,7 @@ export function buildLines(t: SheetTable, map: Record<string, number>, side: Sid
     const raw: Record<string, unknown> = {};
     t.headers.forEach((h, j) => { const v = row[j]; if (h && v !== null && v !== "") raw[h] = v instanceof Date ? v.toISOString().slice(0, 10) : v; });
     lines.push({
-      row_no: rowNo, txn_date: date, reference, description: cellText(row, map.description ?? -1) || null,
+      row_no: rowNo, txn_date: date, reference, description: cellText(row, map.description ?? -1) || null, memo: cellText(row, map.memo ?? -1) || null,
       debit: useDC ? dr : (side === "bank" ? (amount < 0 ? -amount : 0) : (amount > 0 ? amount : 0)),
       credit: useDC ? cr : (side === "bank" ? (amount > 0 ? amount : 0) : (amount < 0 ? -amount : 0)),
       amount, running_balance: num(row, map.balance ?? -1), dup_key: `${date}|${amount.toFixed(2)}|${docKey(r1 || r2)}`, raw,

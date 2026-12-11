@@ -267,4 +267,6 @@ Same login, roles and database as AV-AR. Menu: **Bank Reconciliation → Bank Re
 | 5 · Reports (bank reconciliation statement, matched, unmatched, discrepancy, duplicate, monthly summary) in Excel and PDF | |
 | 6 · Security review · 7 · Testing with real files and deployment | |
 
+**Memo + automatic notes** (`stage10_bank_memo_notes.sql`, applied live): the Memo column is imported on both sides and read by the matcher (deposit slip no., OR / SI / check numbers, payor names). The engine writes a plain-language note on every suggestion with a difference or timing gap (e.g. exactly 2% short → likely CWT, ≤ ₱1,000 short → likely bank charge) and on every unmatched line (deposit in transit, outstanding / stale check, unrecorded bank charge or interest, possible missing entry, duplicate) with a suggested category. Notes never change figures; your own remarks are kept separately.
+
 Controls built into the database: imported lines can't be edited or deleted (imports are voided, not deleted), the same file can't be imported twice, only admins approve, approved reconciliations are locked (self-approval allowed but flagged), and every change goes to `bank_audit_log`.
