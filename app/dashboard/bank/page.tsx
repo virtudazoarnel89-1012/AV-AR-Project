@@ -60,6 +60,7 @@ export default function BankDashboard() {
           {rows.map((r) => <option key={r.bank_account_id} value={r.bank_account_id}>{acctLabel(r)}{r.status === "Inactive" ? " (inactive)" : ""}</option>)}
         </select>
         <Link href={`/dashboard/bank/import${acct === "all" ? "" : `?account=${acct}`}`} className="btn-accent">Import files</Link>
+        <Link href={`/dashboard/bank/matching${acct === "all" ? "" : `?account=${acct}`}`} className="btn-ghost">Run matching</Link>
         <Link href={`/dashboard/bank/transactions${acct === "all" ? "" : `?account=${acct}`}`} className="btn-ghost">View lines</Link>
         <Link href="/dashboard/bank/accounts" className="btn-ghost">Manage bank accounts</Link>
       </div>

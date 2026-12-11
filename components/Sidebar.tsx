@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Upload, Users, FileText, PhoneCall, BarChart3,
-  Search, Settings, Menu, X, ScrollText, Wallet, PiggyBank, Receipt, ArrowLeftRight, Scale, FolderOpen, Landmark, Building, ListChecks, FileUp,
+  Search, Settings, Menu, X, ScrollText, Wallet, PiggyBank, Receipt, ArrowLeftRight, Scale, FolderOpen, Landmark, Building, ListChecks, FileUp, GitCompare,
 } from "lucide-react";
 
 // Grouped like the blueprint.
@@ -34,6 +34,7 @@ export const NAV_GROUPS = [
       { href: "/dashboard/bank/accounts", label: "Bank Accounts", icon: Building },
       { href: "/dashboard/bank/import", label: "Import Files", icon: FileUp },
       { href: "/dashboard/bank/transactions", label: "Bank & Book Lines", icon: ListChecks },
+      { href: "/dashboard/bank/matching", label: "Matching", icon: GitCompare },
     ],
   },
   {

@@ -262,8 +262,8 @@ Same login, roles and database as AV-AR. Menu: **Bank Reconciliation → Bank Re
 |---|---|
 | 1 · Database + dashboard + bank accounts | ✅ `supabase/stage9_bank_recon_foundation.sql` (applied live) |
 | 2 · Excel / CSV import (bank statement + book records, column mapping, duplicate-file and duplicate-line checks) | ✅ **Import Files** and **Bank & Book Lines** pages (tested with a BPI BizLink Transaction History Report) |
-| 3 · Matching engine (exact, reference, date tolerance, fuzzy description, partial, many-to-one, one-to-many, confidence scores; never auto-confirms) | next |
-| 4 · Exceptions + reconciliation workspace (approve / reject / manual match, remarks, status, preparer → admin approval) | |
+| 3 · Matching engine (exact, reference, date tolerance, fuzzy description, partial, many-to-one, one-to-many, confidence scores; never auto-confirms) | ✅ **Matching** page · `lib/bank-match.ts` |
+| 4 · Exceptions + reconciliation workspace (approve / reject / manual match, remarks, status, preparer → admin approval) | next |
 | 5 · Reports (bank reconciliation statement, matched, unmatched, discrepancy, duplicate, monthly summary) in Excel and PDF | |
 | 6 · Security review · 7 · Testing with real files and deployment | |
 

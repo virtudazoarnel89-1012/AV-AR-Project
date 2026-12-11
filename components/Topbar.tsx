@@ -21,6 +21,7 @@ const TITLES: [string, string, string][] = [
   ["/dashboard/reports", "Reports", "AR aging summary, monthly schedule and detail"],
   ["/dashboard/search", "Search", "Find customers and invoices"],
   ["/dashboard/settings", "Settings", "Users, company and preferences"],
+  ["/dashboard/bank/matching", "Matching", "Suggested matches with confidence scores — you approve or reject each"],
   ["/dashboard/bank/import", "Import Files", "Bank statements and book records — Excel or CSV"],
   ["/dashboard/bank/transactions", "Bank & Book Lines", "Every imported line — search, remarks and Excel"],
   ["/dashboard/bank/accounts", "Bank Accounts", "AV Bank Reconciliation — accounts and opening balances"],
