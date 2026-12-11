@@ -62,6 +62,8 @@ export default function BankDashboard() {
         <Link href={`/dashboard/bank/import${acct === "all" ? "" : `?account=${acct}`}`} className="btn-accent">Import files</Link>
         <Link href={`/dashboard/bank/matching${acct === "all" ? "" : `?account=${acct}`}`} className="btn-ghost">Run matching</Link>
         <Link href={`/dashboard/bank/transactions${acct === "all" ? "" : `?account=${acct}`}`} className="btn-ghost">View lines</Link>
+        <Link href={`/dashboard/bank/workspace${acct === "all" ? "" : `?account=${acct}`}`} className="btn-ghost">Exceptions</Link>
+        <Link href={`/dashboard/bank/reconciliations${acct === "all" ? "" : `?account=${acct}`}`} className="btn-ghost">Month-end sign-off</Link>
         <Link href="/dashboard/bank/accounts" className="btn-ghost">Manage bank accounts</Link>
       </div>
 
@@ -114,7 +116,7 @@ export default function BankDashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <div className="card p-4">
           <div className="font-semibold text-sm mb-2">Reconciliations</div>
-          {!recons.length && <div className="text-xs" style={{ color: "var(--faint)" }}>None yet. Monthly reconciliations with preparer and approver sign-off arrive with the workspace (Phase 4).</div>}
+          {!recons.length && <div className="text-xs" style={{ color: "var(--faint)" }}>None yet. Start one under Month-end Sign-off.</div>}
           {recons.map((r) => (
             <div key={r.id} className="flex justify-between text-xs py-1.5 border-b last:border-0" style={{ borderColor: "var(--line)" }}>
               <div><b>{r.bank_accounts?.name}</b> · {fmtDate(r.period_start)} – {fmtDate(r.period_end)}</div>

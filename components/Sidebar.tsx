@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Upload, Users, FileText, PhoneCall, BarChart3,
-  Search, Settings, Menu, X, ScrollText, Wallet, PiggyBank, Receipt, ArrowLeftRight, Scale, FolderOpen, Landmark, Building, ListChecks, FileUp, GitCompare,
+  Search, Settings, Menu, X, ScrollText, Wallet, PiggyBank, Receipt, ArrowLeftRight, Scale, FolderOpen, Landmark, Building, ListChecks, FileUp, GitCompare, ClipboardList, BadgeCheck, FileBarChart,
 } from "lucide-react";
 
 // Grouped like the blueprint.
@@ -35,6 +35,9 @@ export const NAV_GROUPS = [
       { href: "/dashboard/bank/import", label: "Import Files", icon: FileUp },
       { href: "/dashboard/bank/transactions", label: "Bank & Book Lines", icon: ListChecks },
       { href: "/dashboard/bank/matching", label: "Matching", icon: GitCompare },
+      { href: "/dashboard/bank/workspace", label: "Workspace & Exceptions", icon: ClipboardList },
+      { href: "/dashboard/bank/reconciliations", label: "Month-end Sign-off", icon: BadgeCheck },
+      { href: "/dashboard/bank/reports", label: "Bank Rec Reports", icon: FileBarChart },
     ],
   },
   {
@@ -57,7 +60,7 @@ export const NAV_GROUPS = [
   },
 ];
 
-function NavLinks({ pathname }: { pathname: string }) {
+function NavLinks({ pathname, role }: { pathname: string; role?: string }) {
   return (
     <>
       <div className="flex items-center gap-2.5 mb-6 px-2">
@@ -69,7 +72,7 @@ function NavLinks({ pathname }: { pathname: string }) {
           <div className="text-[10px] uppercase tracking-wider text-white/50">Management System</div>
         </div>
       </div>
-      {NAV_GROUPS.map((g) => (
+      {NAV_GROUPS.filter((g) => g.title !== "Bank Reconciliation" || role !== "collector").map((g) => (
         <div key={g.title} className="mb-4">
           <div className="text-[11px] font-semibold text-white/40 px-3 mb-1.5">{g.title}</div>
           {g.items.map(({ href, label, icon: Icon }) => {
@@ -93,7 +96,8 @@ function NavLinks({ pathname }: { pathname: string }) {
   );
 }
 
-export default function Sidebar() {
+// Bank Reconciliation is hidden from collectors (the database also blocks them from reading bank data).
+export default function Sidebar({ role }: { role?: string }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
 
@@ -102,7 +106,7 @@ export default function Sidebar() {
   return (
     <>
       <aside className="no-print sidebar-3d hidden md:flex md:flex-col fixed top-0 left-0 h-screen w-[230px] p-3.5 z-40 overflow-y-auto" style={{ background: "var(--sidebar)" }}>
-        <NavLinks pathname={pathname} />
+        <NavLinks pathname={pathname} role={role} />
       </aside>
 
       <button
@@ -117,7 +121,7 @@ export default function Sidebar() {
         <div className="md:hidden fixed inset-0 z-50 flex">
           <aside className="w-[250px] h-full p-3.5 flex flex-col overflow-y-auto" style={{ background: "var(--sidebar)" }}>
             <button onClick={() => setOpen(false)} aria-label="Close menu" className="self-end text-white/80 mb-1"><X size={20} /></button>
-            <NavLinks pathname={pathname} />
+            <NavLinks pathname={pathname} role={role} />
           </aside>
           <div className="flex-1 bg-black/50" onClick={() => setOpen(false)} />
         </div>

@@ -19,7 +19,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <UnitProvider initial={unit}>
     <LiveBackground />
     <div className="min-h-screen flex relative z-[1]">
-      <Sidebar />
+      <Sidebar role={profile?.role} />
       <div className="flex-1 min-w-0 md:ml-[230px] print-full">
         <Topbar userEmail={user?.email ?? ""} userName={name} role={profile?.role} />
         <main className="p-4 md:p-6">{children}</main>
