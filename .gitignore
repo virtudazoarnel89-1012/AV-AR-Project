@@ -1,0 +1,9 @@
+node_modules/
+.next/
+.env.local
+.env*.local
+next-env.d.ts
+*.tsbuildinfo
+local-ai/engine/
+local-ai/models/
+*.part
