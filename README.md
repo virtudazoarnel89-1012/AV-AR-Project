@@ -68,9 +68,9 @@ emails, terms and limits in bulk (blank cell = no change, CLEAR = empty the fiel
 - Excel/PDF export — CSV works out of the box; add `xlsx` (already a dependency) for Excel,
   and a PDF library (e.g. `@react-pdf/renderer`) for PDF, following the CSV pattern in
   `app/dashboard/reports/page.tsx`.
-- AI summarize (bonus) — one working route (`app/api/ai/summarize`) that sends invoice data
-  to Claude and returns a plain-English risk summary. Wire a button to it from the Uploads or
-  Reports page to complete the "AI assistant" bonus feature.
+- AI briefing — the dashboard's "Generate AI summary" is written by a free local AI on your PC
+  (llamafile 0.10.5 + Qwen2.5-3B; see `local-ai/README.md`). `app/api/ai/summarize` prepares
+  the prompt; nothing is sent to an AI service.
 - Notifications (upcoming due, overdue, upload reminder, large balance) — table exists
   (`notifications`), but nothing populates it yet. Add a Supabase Edge Function on a cron
   schedule (Supabase Dashboard → Edge Functions → Cron) that queries `invoice_aging` daily
@@ -141,7 +141,7 @@ create policy "authenticated delete" on storage.objects for delete
 cp .env.example .env.local
 ```
 Fill in `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` from Step 1.
-Add `ANTHROPIC_API_KEY` only if you want the AI summarize bonus route to work.
+The AI briefing uses a free local AI on your own PC instead of a paid API: see `local-ai/README.md`.
 
 ## 5. Install and run
 
@@ -197,7 +197,7 @@ app/
     search/                  - Cross-module search
     settings/                - Users, company, currency, backup
   api/
-    ai/summarize/           - Bonus AI summary route (Claude)
+    ai/summarize/           - Prepares the AI briefing prompt (the local AI writes it)
 components/               - Shared UI (Sidebar, Topbar, KPICard, DashboardCharts)
 lib/supabase/              - Browser + server Supabase clients
 supabase/
@@ -245,7 +245,7 @@ Database: `supabase/stage7_unit_defaults_terms.sql` (already applied to the live
 | **Treasury → Reconciliation** (Phase 6) | Upload the customer's statement / AP ledger; matched by document number (INV-000123 = 123). Shows Matched, Amount differs, Only in our books, Only in customer's books, with likely reasons. Save to history, export Excel to send the customer. |
 | **Workspace → Documents** (Phase 8) | Private file store per customer (2307s, signed SOAs, deposit slips…). |
 | **Bell icon** | Broken promises, overdue follow-ups, follow-ups today, promises due in 7 days, pending 2307s, offsets to approve, unapplied deposits, open reconciliations. |
-| **Dashboard → AI briefing** | Needs `ANTHROPIC_API_KEY` in Vercel (optional `ANTHROPIC_MODEL`). Sends only customer codes, names and totals. |
+| **Dashboard → AI briefing** | Written by the local AI on your PC (llamafile 0.10.5 + Qwen2.5-3B, free, offline). Run `local-ai\Setup-AI.bat` once, then `local-ai\Start-AI.bat`. No API key; the figures never leave your PC. See `local-ai/README.md`. |
 
 Customer 360 has new **Payments** and **Treasury & Docs** tabs and a **Reconcile** button. Every new page follows the Parts / CBU / All switch.
 
